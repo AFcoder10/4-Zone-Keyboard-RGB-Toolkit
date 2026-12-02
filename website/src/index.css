@@ -43,13 +43,13 @@
 *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
 
 :root {
-  --bg:      #0a0a0c;
-  --surface: #121215;
-  --border:  rgba(255,255,255,0.05);
-  --text:    #f0f0f0;
-  --muted:   #888;
-  --accent:  #00c8ff;
-  --accentA: rgba(0,200,255,0.08);
+  --bg:      #09090b;
+  --surface: #131318;
+  --border:  rgba(255,255,255,0.06);
+  --text:    #f4f4f6;
+  --muted:   #9494a3;
+  --accent:  #00e5ff;
+  --accentA: rgba(0,229,255,0.09);
 }
 
 html { 
@@ -69,13 +69,15 @@ body {
 body::before {
   content: "";
   position: fixed;
-  inset: -10%;
+  inset: 0;
   z-index: -3;
-  background-image: 
-    linear-gradient(rgba(0, 200, 255, 0.15) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(0, 200, 255, 0.15) 1px, transparent 1px);
-  background-size: 50px 50px;
-  animation: gridScroll 10s linear infinite;
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(ellipse 75% 45% at 50% -5%, rgba(0, 229, 255, 0.13), transparent 70%),
+    radial-gradient(ellipse 50% 45% at 85% 22%, rgba(139, 92, 246, 0.08), transparent 65%),
+    radial-gradient(ellipse 45% 40% at 15% 78%, rgba(0, 180, 255, 0.06), transparent 65%),
+    radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 28px 28px;
   pointer-events: none;
 }
 
@@ -84,14 +86,10 @@ body::after {
   position: fixed;
   inset: 0;
   z-index: -2;
-  /* Cinematic vignette to fade the edges of the grid into darkness */
-  background: radial-gradient(circle at center, transparent 20%, var(--bg) 80%);
+  background:
+    radial-gradient(620px circle at var(--x, 50%) var(--y, 26%), rgba(0, 229, 255, 0.065), transparent 60%),
+    radial-gradient(circle at 50% 45%, transparent 38%, rgba(9, 9, 11, 0.85) 100%);
   pointer-events: none;
-}
-
-@keyframes gridScroll {
-  0% { transform: translateY(0); }
-  100% { transform: translateY(50px); }
 }
 
 a { color: inherit; text-decoration: none; }
