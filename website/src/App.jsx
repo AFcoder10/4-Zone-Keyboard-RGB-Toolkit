@@ -7,20 +7,20 @@ import './index.css';
 function AnimatedRoutes() {
   const location = useLocation();
   const [displayLocation, setDisplayLocation] = useState(location);
-  const [stage, setStage] = useState('enter');
+  const isLeaving = location.pathname !== displayLocation.pathname;
 
   useEffect(() => {
-    if (location.pathname === displayLocation.pathname) {
+    if (!isLeaving) {
       return;
     }
-    setStage('leave');
     const timer = setTimeout(() => {
       window.scrollTo(0, 0);
       setDisplayLocation(location);
-      setStage('enter');
     }, 520);
     return () => clearTimeout(timer);
-  }, [location, displayLocation]);
+  }, [isLeaving, location]);
+
+  const stage = isLeaving ? 'leave' : 'enter';
 
   return (
     <div key={displayLocation.pathname} className={`page-stage page-stage--${stage}`}>
