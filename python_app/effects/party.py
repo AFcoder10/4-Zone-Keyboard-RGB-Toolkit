@@ -1,7 +1,6 @@
-import math
 import random
 import colorsys
-from typing import List, Dict, Any
+from typing import List, Dict
 from core.base import BaseEffect
 
 class PartyEffect(BaseEffect):

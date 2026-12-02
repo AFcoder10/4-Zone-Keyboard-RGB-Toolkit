@@ -26,7 +26,7 @@ class ReactiveTypingEffect(BaseEffect):
         self.zone_intensities = [0.0, 0.0, 0.0, 0.0]
         self.base_color = [0, 0, 0]
         self.current_hue = 0.0
-        self.zone_highlight_colors = [[255, 252, 248] for _ in range(4)]
+        self.zone_highlight_colors = [[255, 255, 255] for _ in range(4)]
         self.listener = None
         
         # Apply initial config
@@ -41,7 +41,7 @@ class ReactiveTypingEffect(BaseEffect):
         with self._lock:
             # We don't overwrite if rainbow mode is on, to preserve the rainbow
             if not self.config.get("reactive_rainbow", False):
-                zc = config.get("zone_colors", [[255, 252, 248] for _ in range(4)])
+                zc = config.get("zone_colors", [[255, 255, 255] for _ in range(4)])
                 self.zone_highlight_colors = [list(c) for c in zc]
                 
             val = config.get("speed", 20)
@@ -61,7 +61,7 @@ class ReactiveTypingEffect(BaseEffect):
             try:
                 with open(json_path, 'r') as f:
                     self.mapping = json.load(f)
-            except Exception as e:
+            except Exception:
                 pass
 
     def start(self) -> bool:
@@ -141,7 +141,7 @@ class ReactiveTypingEffect(BaseEffect):
                             "age": 0.0,
                             "color": color_to_use
                         })
-        except Exception as e:
+        except Exception:
             pass
 
     def update(self, dt: float) -> List[int]:

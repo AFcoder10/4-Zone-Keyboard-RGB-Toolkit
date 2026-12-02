@@ -63,15 +63,17 @@ def build_standalone_exe():
         "--add-data=assets/github.svg;assets",
         "--add-data=assets/discord.svg;assets",
         "--add-data=assets/thermal_sensor_access_v3.exe;assets",
+        "--add-data=assets/fonts;assets/fonts",
         # --- Data files ---
         "--add-data=keyboard_zones.json;.",
         "--add-data=temperature_worker.py;.",
         "--add-data=wintemp.py;.",
         "--add-data=LibreHardwareMonitor;LibreHardwareMonitor",
-        # --- New packages (core/, effects/, and utils/) ---
+        # --- New packages (core/, effects/, utils/, and ui/) ---
         "--add-data=core;core",
         "--add-data=effects;effects",
         "--add-data=utils;utils",
+        "--add-data=ui;ui",
         # --- Hidden imports (stdlib + third-party) ---
         "--hidden-import=clr",
         "--hidden-import=System",
@@ -111,6 +113,10 @@ def build_standalone_exe():
         "--hidden-import=utils.chroma_utils",
         "--hidden-import=utils.system_info",
         "--hidden-import=winreg",
+        # --- Hidden imports (ui package) ---
+        "--hidden-import=ui",
+        "--hidden-import=ui.theme",
+        "--hidden-import=ui.widgets",
         # --- Hidden imports (effects package) ---
         "--hidden-import=effects",
         "--hidden-import=effects.reactive_typing",
@@ -122,7 +128,6 @@ def build_standalone_exe():
         "--hidden-import=effects.aurora",
         "--hidden-import=effects.meteor",
         "--hidden-import=effects.mouse_aura",
-        "--hidden-import=effects.valorant_spike",
         "--hidden-import=effects.battery",
         "--hidden-import=effects.temperature",
         "--hidden-import=effects.ambient",

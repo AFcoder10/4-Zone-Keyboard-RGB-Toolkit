@@ -119,15 +119,6 @@ class MobileServer:
                         Qt.QueuedConnection, Q_ARG(bool, data.get("reactive_rainbow")))
                     QMetaObject.invokeMethod(self.app, "on_reactive_rainbow_toggled", 
                         Qt.QueuedConnection, Q_ARG(bool, data.get("reactive_rainbow")))
-                elif data.get("command") == "start_pomo":
-                    QMetaObject.invokeMethod(self.app, "start_pomodoro", Qt.QueuedConnection)
-                elif data.get("command") == "stop_pomo":
-                    QMetaObject.invokeMethod(self.app, "stop_pomodoro", Qt.QueuedConnection)
-                elif data.get("command") == "set_pomo_time":
-                    # Only set if not running
-                    if not getattr(self.app, "pomo_running", False):
-                        QMetaObject.invokeMethod(self.app.pomo_minutes, "setValue", 
-                            Qt.QueuedConnection, Q_ARG(int, data.get("minutes")))
         except Exception as e:
             logger.error(f"Mobile Server Error: {e}")
         finally:

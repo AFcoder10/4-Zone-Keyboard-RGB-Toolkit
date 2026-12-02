@@ -1,5 +1,5 @@
 import math
-from typing import List, Dict, Any
+from typing import List, Dict
 from core.base import BaseEffect
 
 try:
@@ -31,7 +31,7 @@ class MouseAuraEffect(BaseEffect):
 
     def update(self, dt: float) -> List[int]:
         target_colors = [0] * 12
-        zone_colors = self.config.get("zone_colors", [[255, 0, 0] for _ in range(4)])
+        zone_colors = self.config.get("zone_colors", [[255, 255, 255] for _ in range(4)])
         
         try:
             cursor_pos = QCursor.pos()
@@ -50,7 +50,7 @@ class MouseAuraEffect(BaseEffect):
                     target_colors[i * 3] = int(zone_colors[i][0] * intensity)
                     target_colors[i * 3 + 1] = int(zone_colors[i][1] * intensity)
                     target_colors[i * 3 + 2] = int(zone_colors[i][2] * intensity)
-        except Exception as e:
+        except Exception:
             pass
             
         return target_colors

@@ -1,22 +1,24 @@
-# 4-Zone Keyboard RGB Toolkit - v3.4 Update
+# 4-Zone Keyboard RGB Toolkit - v4.0 Update
 
-Welcome to the **v3.4** release. This update introduces Cinema / Theater Mode for distraction-free video playback and Display Sync to turn off keyboard lighting when your display turns off.
+Welcome to the **v4.0** release. This update introduces a refreshed deep-dark UI, overhauled Ambient Screen Sync and Live Audio Visualizer engines, and graduates Effect Builder and Community Marketplace out of Beta.
 
 ## What's New
 
-### Cinema / Theater Mode (Fullscreen Video Auto-Dim)
-* Automatically fades keyboard lighting to black over 2.5 seconds when watching video in true fullscreen across web browsers (YouTube, Netflix, Prime Video) and media players (VLC, MPV).
-* Accurately detects true fullscreen and ignores normal windowed or maximized browser tabs.
-* Excludes Ambient Screen Color mode so ambient display backlighting stays active without dimming.
-* Instantly restores full brightness on mouse movement or any keypress. Music players do not trigger dimming.
-* Configurable under Settings (*Cinema Mode: Auto-dim lights in fullscreen video*).
+### Refreshed UI & Non-Resizable Windows
+* Modernized deep-dark interface using the bundled **Nohemi** font, surface cards, and a cleaner titlebar (`4-Zone RGB Toolkit`).
+* Added an **All Zones** color picker bar and defaulted initial zones to clean white.
+* Locked all application windows and dialogs to fixed non-resizable sizes with working native close controls.
 
-### Display Sync (Turn Off LEDs with Display)
-* Automatically shuts off keyboard LEDs whenever your display turns off, enters standby, or when the screen is locked (Win + L).
-* Instantly restores your active lighting effect and colors when the display turns back on or is unlocked.
-* Works across all lighting effects, including Ambient Screen Color and hardware modes.
-* Configurable under Settings (*Display Sync: Turn off LEDs with display*).
+### Upgraded Ambient Screen Sync & Audio Visualizer
+* **Ambient Screen Color**: Reduced capture/EMA latency with flash transient detection so sudden screen flashes stand out cleanly while keeping steady colors smooth.
+* **Live Audio Visualizer**: Refined beat detection and brightness smoothing to reduce harsh flashing while keeping music energetic across all 4 zones.
+* **Smooth Wave & Lightning**: Improved Smooth Wave blending (including black fill transitions) and refined subtle white Lightning flashes.
+
+### Effect Builder & Marketplace 1.0
+* Simplified **Effect Builder** to a single **Hold Time (ms)** per frame with zero-pause smooth looping (the last frame controls Smooth vs. Quick loop wrapping), frame reordering (`Up` / `Down`), `Gradient (Z1→Z4)`, `Playing Loop / Static Frame` toggle, `New` reset, delete confirmation, and unsaved-changes prompts.
+* Upgraded **Community Marketplace** with a 2-column card layout, sorting, tab counts, `Saved` indicators, in-modal-only preset previews, and built-in-effect-only preset upload validation.
 
 ## Bug Fixes and Improvements
-* Installed a native Windows power event filter at the application pump level to guarantee display state detection even when minimized to the system tray.
-* Fixed a settings loading signal issue to protect custom presets from being overwritten.
+* Fixed startup toggle states not persisting visually across launches.
+* Removed redundant brightness double-scaling in Custom Sequence playback and bumped release metadata to **v4.0** for seamless upgrades from **v3.4**.
+* Removed the legacy Valorant Spike Timer mode and cleaned up unused modules/imports.

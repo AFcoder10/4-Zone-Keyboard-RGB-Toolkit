@@ -21,7 +21,7 @@ class EffectManager:
         self.global_config: Dict[str, Any] = {
             "speed": 50,
             "brightness": 100,
-            "zone_colors": [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]],
+            "zone_colors": [[255, 255, 255] for _ in range(4)],
             "scanner_rainbow": False,
             "storm_intensity": 50,
             "vibrance": 100,
@@ -30,6 +30,7 @@ class EffectManager:
         
         self.current_colors = [0] * 12
         self.target_colors = [0] * 12
+        self._last_sent_colors = None
         self.transition_ticks = 0
         self.theater_dim_factor = 1.0
         
@@ -81,6 +82,7 @@ class EffectManager:
     def reacquire_keyboard(self):
         """Reacquires the hardware lock after an external process is done."""
         with self._lock:
+            self._last_sent_colors = None
             if not self.kb:
                 self._initialize_keyboard()
             if self.active_effect and self.kb:
@@ -103,6 +105,7 @@ class EffectManager:
 
     def turn_off(self):
         with self._lock:
+            self._last_sent_colors = None
             if self.active_effect:
                 self.active_effect.stop()
                 self.active_effect = None
@@ -118,6 +121,7 @@ class EffectManager:
             if self.active_effect and self.active_effect.effect_name == effect_name:
                 return
 
+            self._last_sent_colors = None
             if self.active_effect:
                 self.active_effect.stop()
 
@@ -229,10 +233,11 @@ class EffectManager:
                     final_val = new_val * bright_mult * effective_dim
                     final_colors.append(int(max(0, min(255, final_val))))
                 
-                if self.kb and self.active_effect:
+                if self.kb and self.active_effect and final_colors != self._last_sent_colors:
                     try:
                         self.kb.set_colors(final_colors)
-                    except Exception as e:
+                        self._last_sent_colors = list(final_colors)
+                    except Exception:
                         pass
                         
             elapsed = time.monotonic() - loop_start

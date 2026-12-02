@@ -1,4 +1,4 @@
-from typing import List, Dict, Any
+from typing import List, Dict
 from core.base import BaseEffect
 
 class BatteryEffect(BaseEffect):

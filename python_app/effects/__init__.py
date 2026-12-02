@@ -11,18 +11,17 @@ def list_effects() -> list:
     return list(EFFECT_REGISTRY.keys())
 
 # Auto-import all effects so they self-register on import
-from effects.reactive_typing import ReactiveTypingEffect
-from effects.smooth_wave import SmoothWaveEffect
-from effects.lightning import LightningEffect
-from effects.scanner import ScannerEffect
-from effects.party import PartyEffect
-from effects.realistic_fire import RealisticFireEffect
-from effects.aurora import AuroraEffect
-from effects.meteor import MeteorEffect
-from effects.mouse_aura import MouseAuraEffect
-from effects.valorant_spike import ValorantSpikeEffect
-from effects.battery import BatteryEffect
-from effects.temperature import TemperatureEffect
-from effects.ambient import AmbientEffect
-from effects.audio_visualizer import AudioVisualizerEffect
-from effects.custom_sequence import CustomSequenceEffect
+from effects.reactive_typing import ReactiveTypingEffect  # noqa: F401
+from effects.smooth_wave import SmoothWaveEffect  # noqa: F401
+from effects.lightning import LightningEffect  # noqa: F401
+from effects.scanner import ScannerEffect  # noqa: F401
+from effects.party import PartyEffect  # noqa: F401
+from effects.realistic_fire import RealisticFireEffect  # noqa: F401
+from effects.aurora import AuroraEffect  # noqa: F401
+from effects.meteor import MeteorEffect  # noqa: F401
+from effects.mouse_aura import MouseAuraEffect  # noqa: F401
+from effects.battery import BatteryEffect  # noqa: F401
+from effects.temperature import TemperatureEffect  # noqa: F401
+from effects.ambient import AmbientEffect  # noqa: F401
+from effects.audio_visualizer import AudioVisualizerEffect  # noqa: F401
+from effects.custom_sequence import CustomSequenceEffect  # noqa: F401

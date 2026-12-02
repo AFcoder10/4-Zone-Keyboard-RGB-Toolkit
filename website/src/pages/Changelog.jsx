@@ -32,8 +32,8 @@ function Changelog() {
       <nav>
         <div className="nav-inner">
           <Link to="/" className="nav-logo">
-            <img src={iconImg} alt="4ZoneRGB" width="24" height="24" />
-            <span>4 Zone RGB Toolkit</span>
+            <img src={iconImg} alt="4-Zone RGB Toolkit" width="24" height="24" />
+            <span>4-Zone RGB Toolkit</span>
           </Link>
           <div className="nav-links">
             <Link to="/">Back to Home</Link>

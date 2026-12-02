@@ -1,58 +1,32 @@
 # GUI components separated from main.py
 import os
 import sys
-import ctypes
-from ctypes import Structure, c_int
 from PySide6.QtCore import (
     Qt,
-    QThread,
     QTimer,
     QPropertyAnimation,
     QEasingCurve,
-    QPoint,
     QVariantAnimation,
     Signal,
-    Slot,
-    QSize,
 )
 from PySide6.QtGui import (
     QColor,
-    QPalette,
-    QIcon,
-    QFont,
     QPainter,
-    QLinearGradient,
-    QBrush,
     QPen,
-    QAction,
-    QMouseEvent,
-    QCursor,
     QMovie,
     QPixmap,
     QKeySequence,
 )
 from PySide6.QtWidgets import (
-    QMainWindow,
     QWidget,
     QVBoxLayout,
     QHBoxLayout,
-    QGroupBox,
     QLabel,
-    QSlider,
     QComboBox,
     QPushButton,
-    QListWidget,
-    QListWidgetItem,
     QApplication,
-    QSystemTrayIcon,
-    QMenu,
     QDialog,
-    QAbstractItemView,
-    QGraphicsOpacityEffect,
-    QStackedLayout,
-    QTabWidget,
     QScrollArea,
-    QCheckBox,
     QLineEdit,
     QSpinBox,
     QGridLayout,
@@ -62,34 +36,18 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QMessageBox,
     QColorDialog,
-    QStyle,
-    QStyleOptionSlider,
-    QSpacerItem,
 )
 
-try:
-    from pynput import keyboard as pynput_keyboard
-    HAS_PYNPUT = True
-except ImportError:
-    HAS_PYNPUT = False
+from ui.theme import (
+    APP_STYLESHEET,
+    COMBO_QSS,
+    ACCENT_BUTTON_QSS,
+    DANGER_BUTTON_QSS,
+    enable_dark_titlebar,
+    lock_fixed_dialog,
+)
+from ui.widgets import AnimatedSlider, SurfaceCard
 
-
-class RECT(Structure):
-    _fields_ = [
-        ("left", c_int),
-        ("top", c_int),
-        ("right", c_int),
-        ("bottom", c_int),
-    ]
-
-def _resolve_original_exe_path():
-    try:
-        raw = sys.argv[0]
-        if os.path.exists(raw):
-            return os.path.abspath(raw)
-    except Exception:
-        pass
-    return None
 
 def _normalize_hotkey_key_name(key_name, shift_active=False):
     if not key_name:
@@ -124,85 +82,66 @@ def _normalize_hotkey_key_name(key_name, shift_active=False):
         key_name = shift_map.get(key_name, key_name)
     return key_name
 
+
 class FadeDialog(QDialog):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        lock_fixed_dialog(self)
+
     def showEvent(self, event):
         super().showEvent(event)
+        enable_dark_titlebar(self)
         self.setWindowOpacity(0.0)
         self.fade_in = QPropertyAnimation(self, b"windowOpacity")
-        self.fade_in.setDuration(320)
+        self.fade_in.setDuration(220)
         self.fade_in.setStartValue(0.0)
         self.fade_in.setEndValue(1.0)
         self.fade_in.setEasingCurve(QEasingCurve.OutCubic)
         self.fade_in.start()
 
     def closeEvent(self, event):
-        if not hasattr(self, "_closing"):
+        if not getattr(self, "_closing", False):
             self._closing = True
             event.ignore()
             self.fade_out = QPropertyAnimation(self, b"windowOpacity")
-            self.fade_out.setDuration(150)
+            self.fade_out.setDuration(130)
             self.fade_out.setStartValue(1.0)
             self.fade_out.setEndValue(0.0)
-            self.fade_out.finished.connect(self.close)
+            self.fade_out.finished.connect(self._finish_close)
             self.fade_out.start()
         else:
+            self._closing = False
             event.accept()
 
+    def _finish_close(self):
+        self.close()
 
-class AnimatedSlider(QSlider):
-    def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton:
-            opt = QStyleOptionSlider()
-            self.initStyleOption(opt)
-            sr = self.style().subControlRect(
-                QStyle.CC_Slider, opt, QStyle.SC_SliderHandle, self
-            )
-            if not sr.contains(event.position().toPoint()):
-                # Jump to click position smoothly
-                val = (
-                    self.minimum()
-                    + ((self.maximum() - self.minimum()) * event.position().x())
-                    / self.width()
-                )
-                self.set_animated_value(int(val))
-                event.accept()
-                return
-        super().mousePressEvent(event)
 
-    def set_animated_value(self, val):
-        if not hasattr(self, "anim"):
-            self.anim = QPropertyAnimation(self, b"value")
-            self.anim.setDuration(150)
-            self.anim.setEasingCurve(QEasingCurve.OutCubic)
-        self.anim.stop()
-        self.anim.setStartValue(self.value())
-        self.anim.setEndValue(val)
-        self.anim.start()
 class AnimatedInfoIcon(QLabel):
     def __init__(self, tooltip_text, parent=None):
         super().__init__("ⓘ", parent)
         self.setToolTip(tooltip_text)
         self.setCursor(Qt.PointingHandCursor)
-        
+
         self.anim = QVariantAnimation(self)
         self.anim.setDuration(150)
         self.anim.valueChanged.connect(self._on_color_change)
-        self._on_color_change(QColor(122, 131, 143, 128))
-        
+        self._on_color_change(QColor(138, 138, 152, 160))
+
     def _on_color_change(self, color):
-        self.setStyleSheet(f"color: {color.name(QColor.HexArgb)}; font-size: 14px; font-weight: bold;")
-        
+        self.setStyleSheet(f"color: {color.name(QColor.HexArgb)}; font-size: 13px; font-weight: bold;")
+
     def enterEvent(self, event):
         self.anim.stop()
-        self.anim.setStartValue(QColor(122, 131, 143, 128))
-        self.anim.setEndValue(QColor(122, 131, 143, 255))
+        self.anim.setStartValue(QColor(138, 138, 152, 160))
+        self.anim.setEndValue(QColor(0, 229, 255, 255))
         self.anim.start()
         super().enterEvent(event)
 
     def leaveEvent(self, event):
         self.anim.stop()
-        self.anim.setStartValue(QColor(122, 131, 143, 255))
-        self.anim.setEndValue(QColor(122, 131, 143, 128))
+        self.anim.setStartValue(QColor(0, 229, 255, 255))
+        self.anim.setEndValue(QColor(138, 138, 152, 160))
         self.anim.start()
         super().leaveEvent(event)
 
@@ -211,151 +150,33 @@ class GlowButton(QPushButton):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.setCursor(Qt.PointingHandCursor)
-        self.fade_effect = QGraphicsOpacityEffect(self)
-        self.fade_effect.setOpacity(0.9)
-        self.setGraphicsEffect(self.fade_effect)
-
-    def enterEvent(self, event):
-        self.fade_effect.setOpacity(1.0)
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):
-        self.fade_effect.setOpacity(0.9)
-        super().leaveEvent(event)
-
-    def mousePressEvent(self, event):
-        self.fade_effect.setOpacity(0.7)
-        super().mousePressEvent(event)
-
-    def mouseReleaseEvent(self, event):
-        self.fade_effect.setOpacity(1.0)
-        super().mouseReleaseEvent(event)
-
-
-class CustomTitleBar(QWidget):
-    def __init__(self, parent):
-        super().__init__(parent)
-        self.parent = parent
-        self.setFixedHeight(35)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(15, 0, 15, 0)
-        layout.setSpacing(8)
-        self.btn_close = QPushButton()
-        self.setup_button(self.btn_close, "#FF605C", "#FF0000")
-        self.btn_close.clicked.connect(self.parent.close)
-        self.btn_settings = QPushButton()
-        self.btn_settings.setIcon(
-            QIcon(os.path.join(os.path.dirname(__file__), "assets", "settings.svg"))
-        )
-        self.btn_settings.setIconSize(QSize(18, 18))
-        self.btn_settings.setFixedSize(24, 24)
-        self.btn_settings.setStyleSheet(
-            "\n            QPushButton {\n                background: transparent;\n                border: none;\n                margin-bottom: 2px;\n            }\n            QPushButton:hover {\n                background-color: rgba(255, 255, 255, 30);\n                border-radius: 4px;\n            }\n        "
-        )
-        self.btn_settings.clicked.connect(self.parent.toggle_settings)
-
-
-        self.btn_help = QPushButton("Help")
-        self.btn_help.setFixedHeight(22)
-        self.btn_help.setCursor(Qt.PointingHandCursor)
-        self.btn_help.setToolTip("Help / Report Issue")
-        self.btn_help.setStyleSheet("""
-            QPushButton {
-                background: transparent;
-                border: 1px solid rgba(255,255,255,0.3);
-                border-radius: 4px;
-                color: #00E5FF;
-                font-size: 11px;
-                font-weight: bold;
-                padding: 0 10px;
-                margin-bottom: 2px;
-            }
-            QPushButton:hover {
-                background-color: rgba(0, 229, 255, 0.1);
-            }
-        """)
-        self.btn_help.clicked.connect(self.parent.show_help_dialog)
-
-        self.btn_marketplace = QPushButton("Marketplace (Beta)")
-        self.btn_marketplace.setFixedHeight(22)
-        self.btn_marketplace.setCursor(Qt.PointingHandCursor)
-        self.btn_marketplace.setToolTip("Community Marketplace (Beta)")
-        self.btn_marketplace.setStyleSheet("""
-            QPushButton {
-                background: transparent;
-                border: 1px solid rgba(255,255,255,0.3);
-                border-radius: 4px;
-                color: #00E5FF;
-                font-size: 11px;
-                font-weight: bold;
-                padding: 0 10px;
-                margin-bottom: 2px;
-            }
-            QPushButton:hover {
-                background-color: rgba(0, 229, 255, 0.1);
-            }
-        """)
-        if hasattr(self.parent, "open_cloud_hub"):
-            self.btn_marketplace.clicked.connect(self.parent.open_cloud_hub)
-
-        layout.addWidget(self.btn_settings)
-        layout.addWidget(self.btn_help)
-        layout.addWidget(self.btn_marketplace)
-        spacer = QSpacerItem(40, 20, QSizePolicy.Expanding, QSizePolicy.Minimum)
-        layout.addItem(spacer)
-        self.btn_minimize = QPushButton()
-        self.setup_button(self.btn_minimize, "#FFBD44", "#FFA500")
-        self.btn_minimize.clicked.connect(self.parent.minimize_app)
-        self.btn_maximize = QPushButton()
-        self.setup_button(self.btn_maximize, "#00CA4E", "#008000")
-        self.btn_maximize.clicked.connect(self.toggle_maximize)
-        layout.addWidget(self.btn_minimize)
-        layout.addWidget(self.btn_maximize)
-        layout.addWidget(self.btn_close)
-        self.start_pos = None
-
-    def setup_button(self, btn, color, hover_color):
-        # ***<module>.CustomTitleBar.setup_button: Failure: Compilation Error
-        btn.setFixedSize(14, 14)
-        btn.setStyleSheet(
-            f"""\n            QPushButton {{\n                background-color: {color};\n                border-radius: 7px;\n                border: none;\n            }}\n            QPushButton:hover {{\n                background-color: {hover_color};\n            }}\n        """
-        )
-
-    def toggle_maximize(self):
-        if self.parent.isMaximized():
-            self.parent.showNormal()
-        else:
-            self.parent.showMaximized()
-
-    def mousePressEvent(self, event: QMouseEvent):
-        if event.button() == Qt.LeftButton:
-            try:
-                import ctypes
-
-                ctypes.windll.user32.ReleaseCapture()
-                hwnd = int(self.parent.winId())
-                ctypes.windll.user32.SendMessageW(hwnd, 161, 2, 0)
-            except Exception:
-                return None
-
-    def mouseMoveEvent(self, event: QMouseEvent):
-        return
 
 
 class LogsDialog(FadeDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Application Logs")
-        self.setMinimumSize(700, 400)
-        self.setWindowFlags(self.windowFlags() | Qt.Window)
+        lock_fixed_dialog(self, 700, 420, window_mode=True)
+        self.setStyleSheet(APP_STYLESHEET)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(12)
         self.log_view = QPlainTextEdit()
         self.log_view.setReadOnly(True)
+        self.log_view.setStyleSheet(
+            "background-color: #131318; color: #D4D4DC; border: 1px solid #22222B; "
+            "border-radius: 10px; padding: 10px; font-family: 'Consolas', 'Courier New', monospace; font-size: 12px;"
+        )
         layout.addWidget(self.log_view)
         button_layout = QHBoxLayout()
+        button_layout.setSpacing(8)
         self.btn_clear = QPushButton("Clear")
+        self.btn_clear.setCursor(Qt.PointingHandCursor)
         self.btn_copy = QPushButton("Copy All")
+        self.btn_copy.setCursor(Qt.PointingHandCursor)
+        self.btn_copy.setStyleSheet(ACCENT_BUTTON_QSS)
         self.btn_close = QPushButton("Close")
+        self.btn_close.setCursor(Qt.PointingHandCursor)
         self.btn_clear.clicked.connect(self.clear_logs)
         self.btn_copy.clicked.connect(self.copy_logs)
         self.btn_close.clicked.connect(self.close)
@@ -371,7 +192,6 @@ class LogsDialog(FadeDialog):
 
     def refresh(self):
         try:
-            import sys
             text = ""
             if hasattr(sys.stdout, "get_text") and hasattr(sys.stderr, "get_text"):
                 text = sys.stdout.get_text() + sys.stderr.get_text()
@@ -390,9 +210,9 @@ class LogsDialog(FadeDialog):
 
     def clear_logs(self):
         try:
-            import sys
             if hasattr(sys.stdout, "clear"): sys.stdout.clear()
             if hasattr(sys.stderr, "clear"): sys.stderr.clear()
+            self.last_text_length = 0
             self.log_view.clear()
         except Exception:
             pass
@@ -460,68 +280,65 @@ class HotkeyDialog(FadeDialog):
         self.existing_key = existing_key
         self.setWindowTitle("Edit Hotkey" if existing_key else "Add Hotkey")
         self.setFixedWidth(400)
+        self.setStyleSheet(APP_STYLESHEET)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(15)
+        layout.setSpacing(12)
 
         # Header
         title = QLabel("Hotkey Configuration")
         title.setStyleSheet(
-            "font-size: 18px; font-weight: bold; color: #00E5FF; margin-bottom: 5px;"
+            "font-size: 17px; font-weight: 700; color: #F4F4F6; margin-bottom: 4px;"
         )
         layout.addWidget(title)
 
         # Key Combination
         layout.addWidget(
             QLabel(
-                "KEY COMBINATION:",
-                styleSheet="color: #AAAAAA; font-size: 10px; font-weight: bold;",
+                "KEY COMBINATION",
+                styleSheet="color: #6E6E7D; font-size: 10px; font-weight: 700; letter-spacing: 1px;",
             )
         )
         self.recorder = HotkeyRecorderButton(existing_key)
-        self.recorder.setFixedHeight(35)
+        self.recorder.setFixedHeight(36)
         self.recorder.setToolTip("Recommended: Ctrl+Shift+1 to Ctrl+Shift+9")
         layout.addWidget(self.recorder)
         layout.addWidget(
             QLabel(
                 "Tip: Click and press your key combo (e.g., Ctrl+Shift+A)",
-                styleSheet="color: #7A838F; font-size: 10px;",
+                styleSheet="color: #6E6E7D; font-size: 11px;",
             )
         )
 
         # Action Type
         layout.addWidget(
             QLabel(
-                "TRIGGER ACTION:",
-                styleSheet="color: #AAAAAA; font-size: 10px; font-weight: bold;",
+                "TRIGGER ACTION",
+                styleSheet="color: #6E6E7D; font-size: 10px; font-weight: 700; letter-spacing: 1px;",
             )
         )
         self.type_combo = QComboBox()
         self.type_combo.addItems(["Mode", "Preset"])
         self.type_combo.setFixedHeight(35)
-        self.type_combo.setStyleSheet(
-            "QComboBox { background: #1A1A1E; color: white; border: 1px solid #333333; border-radius: 4px; padding: 2px 8px; }"
-        )
+        self.type_combo.setStyleSheet(COMBO_QSS)
         self.type_combo.currentTextChanged.connect(self.populate_targets)
         layout.addWidget(self.type_combo)
 
         # Action Target
         layout.addWidget(
             QLabel(
-                "ACTION TARGET:",
-                styleSheet="color: #AAAAAA; font-size: 10px; font-weight: bold;",
+                "ACTION TARGET",
+                styleSheet="color: #6E6E7D; font-size: 10px; font-weight: 700; letter-spacing: 1px;",
             )
         )
         self.target_combo = QComboBox()
         self.target_combo.setFixedHeight(35)
-        self.target_combo.setStyleSheet(
-            "QComboBox { background: #1A1A1E; color: white; border: 1px solid #333333; border-radius: 4px; padding: 2px 8px; }"
-        )
+        self.target_combo.setStyleSheet(COMBO_QSS)
         layout.addWidget(self.target_combo)
 
         # Spacer
-        layout.addSpacing(10)
+        layout.addSpacing(8)
 
         # Buttons
         btn_row = QHBoxLayout()
@@ -530,15 +347,13 @@ class HotkeyDialog(FadeDialog):
         self.btn_cancel = GlowButton("Cancel")
         self.btn_cancel.setFixedHeight(35)
         self.btn_cancel.clicked.connect(self.reject)
-        self.btn_cancel.setStyleSheet(
-            "QPushButton { background-color: rgba(255, 255, 255, 0.05); color: #AAAAAA; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 6px; }"
-        )
 
         self.btn_save = GlowButton("Save Binding")
         self.btn_save.setFixedHeight(35)
         self.btn_save.clicked.connect(self.on_save)
         self.btn_save.setStyleSheet(
-            "QPushButton { background: #00E5FF; color: black; font-weight: bold; border-radius: 6px; } QPushButton:hover { background: #00D5FF; }"
+            "QPushButton { background: #00E5FF; color: #09090B; font-weight: 700; border: none; border-radius: 8px; } "
+            "QPushButton:hover { background: #33EBFF; }"
         )
 
         btn_row.addWidget(self.btn_cancel, 1)
@@ -554,6 +369,7 @@ class HotkeyDialog(FadeDialog):
             self.target_combo.setCurrentText(existing_data.get("target", ""))
         else:
             self.populate_targets("Mode")
+        self.setFixedSize(400, self.sizeHint().height())
 
     def _toggle_global_listener(self, is_recording):
         if hasattr(self.parent_app, "hotkey_listener"):
@@ -628,24 +444,29 @@ class HotkeyDialog(FadeDialog):
 class HotkeyRecorderButton(QPushButton):
     recording_state_changed = Signal(bool)
 
+    _IDLE_CSS = (
+        "QPushButton { background-color: #18181F; color: #F4F4F6; border: 1px solid #282833; border-radius: 8px; padding: 5px; font-weight: 600; }"
+        "QPushButton:hover { background-color: #21212A; border-color: #383846; }"
+        "QWidget:focus { border: 1px solid #00E5FF; }"
+    )
+    _REC_CSS = (
+        "QPushButton { background-color: #13252C; color: #00E5FF; border: 1px solid #00E5FF; border-radius: 8px; padding: 5px; font-weight: 600; }"
+    )
+
     def __init__(self, key_combination="", parent=None):
         super().__init__(parent)
         self.key_combination = key_combination or "Click to record..."
         self.setText(self.key_combination)
         self.recording = False
         self.setCursor(Qt.PointingHandCursor)
-        self.setStyleSheet(
-            "QPushButton { background-color: rgba(255, 255, 255, 0.05); color: white; border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; padding: 5px; } QWidget:focus { border: 1px solid #00E5FF; }"
-        )
+        self.setStyleSheet(self._IDLE_CSS)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
             self.recording = True
             self.recording_state_changed.emit(True)
             self.setText("Recording... (Press keys)")
-            self.setStyleSheet(
-                "QPushButton { background-color: rgba(0, 229, 255, 0.2); color: #00E5FF; border: 1px solid #00E5FF; border-radius: 4px; padding: 5px; }"
-            )
+            self.setStyleSheet(self._REC_CSS)
             self.setFocus()
             event.accept()
         else:
@@ -688,9 +509,7 @@ class HotkeyRecorderButton(QPushButton):
             self.setText(combo if combo else "Click to record...")
             self.recording = False
             self.recording_state_changed.emit(False)
-            self.setStyleSheet(
-                "QPushButton { background-color: rgba(255, 255, 255, 0.05); color: white; border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; padding: 5px; }"
-            )
+            self.setStyleSheet(self._IDLE_CSS)
             self.clearFocus()
             event.accept()
         else:
@@ -701,9 +520,7 @@ class HotkeyRecorderButton(QPushButton):
             self.recording = False
             self.recording_state_changed.emit(False)
             self.setText(self.key_combination or "Click to record...")
-            self.setStyleSheet(
-                "QPushButton { background-color: rgba(255, 255, 255, 0.05); color: white; border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; padding: 5px; }"
-            )
+            self.setStyleSheet(self._IDLE_CSS)
         super().focusOutEvent(event)
 
 
@@ -758,85 +575,111 @@ class GifSplashScreen(QWidget):
         self.close()
         self.main_window.show()
 
-class FrameCardWidget(QFrame):
-    """Clean frame item widget for vertical sequence list with high visual polish and compact dimensions."""
-    def __init__(self, index, frame_data, is_selected, on_click_callback, parent=None):
+class _ZoneSwatch(QWidget):
+    """Antialiased rounded swatch dot/square for sequence frame preview cards."""
+
+    def __init__(self, rgb, parent=None):
         super().__init__(parent)
+        self._color = QColor(rgb[0], rgb[1], rgb[2])
+        self.setFixedSize(13, 13)
+
+    def set_rgb(self, rgb):
+        self._color = QColor(rgb[0], rgb[1], rgb[2])
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QPen(QColor(255, 255, 255, 75), 1.0))
+        painter.setBrush(self._color)
+        painter.drawRoundedRect(0.5, 0.5, self.width() - 1.0, self.height() - 1.0, 3.5, 3.5)
+
+
+class FrameCardWidget(SurfaceCard):
+    """Minimalist antialiased frame card for vertical sequence timeline."""
+
+    def __init__(self, index, frame_data, is_selected, on_click_callback, is_last=False, parent=None):
+        super().__init__(
+            parent,
+            radius=9.0,
+            bg_color="#16161C",
+            border_color="#24242E",
+            hover_bg_color="#1D1D25",
+            hover_border_color="#353545",
+            hover_enabled=True,
+        )
         self.index = index
         self.on_click_callback = on_click_callback
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedHeight(42)
-        self.setToolTip(f"Click to select and inspect Frame {index + 1} in the timeline sequence.")
-        
+        self.setFixedHeight(44)
+
         self.set_selected(is_selected)
-        
+
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(10, 4, 10, 4)
+        layout.setContentsMargins(12, 6, 12, 6)
         layout.setSpacing(8)
-        
+
         lbl = QLabel(f"Frame {index + 1}")
-        lbl.setStyleSheet("font-weight: 600; color: #FFFFFF; font-size: 12px; border: none; background: transparent;")
+        lbl.setStyleSheet("font-weight: 600; color: #F4F4F6; font-size: 12px; border: none; background: transparent;")
         layout.addWidget(lbl)
-        
+
         # 4 Zone Color previews
         swatch_layout = QHBoxLayout()
         swatch_layout.setSpacing(4)
         zones = frame_data.get("zones", [[0, 0, 0] for _ in range(4)])
+        self._swatches = []
         for z in range(4):
             z_rgb = zones[z] if z < len(zones) else [0, 0, 0]
-            sw = QFrame()
-            sw.setFixedSize(14, 14)
-            sw.setStyleSheet(f"background-color: rgb({z_rgb[0]}, {z_rgb[1]}, {z_rgb[2]}); border: 1px solid rgba(255, 255, 255, 0.7); border-radius: 3px;")
+            sw = _ZoneSwatch(z_rgb)
             swatch_layout.addWidget(sw)
+            self._swatches.append(sw)
         layout.addLayout(swatch_layout)
-        
-        layout.addStretch()
-        
-        hold_ms = frame_data.get("hold_ms", 600)
-        t_style = frame_data.get("transition_style", "smooth")
-        self.info_lbl = QLabel(f"Hold: {hold_ms}ms | {t_style.capitalize()}")
-        self.info_lbl.setStyleSheet("color: #9AA0A6; font-size: 10px; font-weight: 500; border: none; background: transparent;")
-        layout.addWidget(self.info_lbl)
 
-    def update_card(self, frame_data, is_selected):
+        layout.addStretch()
+
+        self.info_lbl = QLabel()
+        self.info_lbl.setStyleSheet("color: #9494A3; font-size: 11px; font-weight: 500; border: none; background: transparent;")
+        layout.addWidget(self.info_lbl)
+        self._apply_meta(frame_data, is_last)
+
+    def _apply_meta(self, frame_data, is_last):
+        hold_ms = int(round(float(frame_data.get("hold_ms", 600) or 600)))
+        t_raw = str(frame_data.get("transition_style", "smooth")).lower()
+        t_label = "Quick" if t_raw == "quick" else "Smooth"
+        loop_badge = " ↻" if is_last else ""
+        self.info_lbl.setText(f"{hold_ms}ms · {t_label}{loop_badge}")
+        if is_last:
+            self.setToolTip(
+                f"Frame {self.index + 1} (Last frame): its style ({t_label}) decides whether the loop wraps smoothly or snaps quickly back to Frame 1."
+            )
+        else:
+            self.setToolTip(f"Click to select and inspect Frame {self.index + 1} in the timeline sequence.")
+
+    def update_card(self, frame_data, is_selected, is_last=False):
         self.set_selected(is_selected)
         zones = frame_data.get("zones", [[0, 0, 0] for _ in range(4)])
-        # update swatches
-        swatch_layout = self.layout().itemAt(1).layout()
         for z in range(4):
             z_rgb = zones[z] if z < len(zones) else [0, 0, 0]
-            sw = swatch_layout.itemAt(z).widget()
-            sw.setStyleSheet(f"background-color: rgb({z_rgb[0]}, {z_rgb[1]}, {z_rgb[2]}); border: 1px solid rgba(255, 255, 255, 0.7); border-radius: 3px;")
-        
-        hold_ms = frame_data.get("hold_ms", 600)
-        t_style = frame_data.get("transition_style", "smooth")
-        self.info_lbl.setText(f"Hold: {hold_ms}ms | {t_style.capitalize()}")
+            if z < len(self._swatches):
+                self._swatches[z].set_rgb(z_rgb)
+
+        self._apply_meta(frame_data, is_last)
 
     def set_selected(self, is_selected):
         if is_selected:
-            style = """
-                QFrame {
-                    background-color: rgba(0, 229, 255, 0.14);
-                    border: 1px solid rgba(0, 229, 255, 0.4);
-                    border-left: 3px solid #00E5FF;
-                    border-radius: 6px;
-                }
-            """
+            self.set_card_style(
+                bg_color="#122228",
+                border_color="#1D5C6B",
+                accent_bar_color="#00E5FF",
+                selected=True,
+            )
         else:
-            style = """
-                QFrame {
-                    background-color: rgba(255, 255, 255, 0.03);
-                    border: 1px solid rgba(255, 255, 255, 0.08);
-                    border-left: 3px solid transparent;
-                    border-radius: 6px;
-                }
-                QFrame:hover {
-                    background-color: rgba(255, 255, 255, 0.06);
-                    border: 1px solid rgba(255, 255, 255, 0.15);
-                    border-left: 3px solid rgba(255, 255, 255, 0.3);
-                }
-            """
-        self.setStyleSheet(style)
+            self.set_card_style(
+                bg_color="#16161C",
+                border_color="#24242E",
+                accent_bar_color="",
+                selected=False,
+            )
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
@@ -847,156 +690,65 @@ class FrameCardWidget(QFrame):
 class EffectStudioDialog(QDialog):
     """
     Custom Effect Studio & Sequence Designer.
-    Compact layout, interactive sliders for brightness & speed, fully visible controls.
+    Minimalist deep-dark workspace matching the main app aesthetic.
     """
     def __init__(self, parent_app=None):
         super().__init__(parent_app)
         self.parent_app = parent_app
-        self.setWindowTitle("Effect Builder (Beta)")
-        self.setMinimumSize(920, 600)
-        
+        enable_dark_titlebar(self)
+        self.setWindowTitle("Effect Builder")
+        lock_fixed_dialog(self, 940, 620)
+
         from core.custom_effects_io import list_custom_effects, save_custom_effect, delete_custom_effect, load_custom_effect_by_name
         self.list_custom_effects = list_custom_effects
         self.save_custom_effect = save_custom_effect
         self.delete_custom_effect = delete_custom_effect
         self.load_custom_effect_by_name = load_custom_effect_by_name
 
-        # Compact Stylesheet with proper QGroupBox titling to eliminate vertical content hiding
-        self.setStyleSheet("""
-            QDialog {
-                background-color: #0E0E12;
-                color: #E2E2E2;
-            }
-            QLabel {
-                color: #E2E2E2;
-                font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;
-                font-size: 12px;
-            }
-            QGroupBox {
-                color: #00E5FF;
-                font-weight: 700;
-                font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;
-                font-size: 12px;
-                border: 1px solid rgba(255, 255, 255, 0.1);
-                border-radius: 8px;
-                background-color: rgba(255, 255, 255, 0.02);
-                margin-top: 14px;
-            }
-            QGroupBox::title {
-                subcontrol-origin: margin;
-                subcontrol-position: top left;
-                left: 10px;
-                padding: 0 5px;
-                background-color: #0E0E12;
-            }
-            QPushButton {
-                background-color: #1A1A1E;
-                color: white;
-                border: 1px solid rgba(255, 255, 255, 0.12);
-                border-radius: 5px;
-                padding: 4px 12px;
-                font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;
-                font-size: 11px;
-                font-weight: 600;
-            }
-            QPushButton:hover {
-                background-color: #00E5FF;
-                color: black;
-                font-weight: 700;
-                border: 1px solid #00E5FF;
-            }
-            QPushButton:pressed {
-                background-color: #00B3CC;
-                border: 1px solid #00B3CC;
-            }
-            QPushButton:disabled {
-                background-color: #12131A;
-                color: #555555;
-                border: 1px solid rgba(255, 255, 255, 0.05);
-            }
-            QComboBox, QSpinBox, QLineEdit {
-                background-color: #161822;
-                color: #FFFFFF;
-                border: 1px solid rgba(255, 255, 255, 0.14);
-                border-radius: 5px;
-                padding: 4px 8px;
-                font-size: 11px;
-            }
-            QComboBox:disabled, QSpinBox:disabled, QLineEdit:disabled {
-                background-color: #12131A;
-                color: #555555;
-                border: 1px solid rgba(255, 255, 255, 0.05);
-            }
-            QSlider::groove:horizontal {
-                border: none;
-                height: 5px;
-                background: #2A2A2E;
-                border-radius: 2px;
-            }
-            QSlider::sub-page:horizontal {
-                background: #00E5FF;
-                border-radius: 2px;
-            }
-            QSlider::handle:horizontal {
-                background: #FFFFFF;
-                border: 2px solid #00E5FF;
-                width: 14px;
-                height: 14px;
-                margin: -5px 0;
-                border-radius: 7px;
-            }
-            QSlider::handle:horizontal:hover {
-                background: #00E5FF;
-            }
-            QSlider::sub-page:horizontal:disabled {
-                background: #444444;
-            }
-            QSlider::handle:horizontal:disabled {
-                border: 2px solid #555555;
-                background: #666666;
-            }
-        """)
+        self.setStyleSheet(APP_STYLESHEET + "\nQDialog { background-color: #09090B; color: #F4F4F6; }\n")
 
-        # Initial clean sequence frames (no cyberpunk default)
+        # Initial clean sequence frames (single hold_ms + transition_style per frame)
         self.frames = [
             {
                 "zones": [[0, 229, 255], [0, 180, 255], [140, 0, 255], [255, 50, 90]],
                 "hold_ms": 600,
                 "transition_style": "smooth",
-                "transition_ms": 400,
             }
         ]
         self.selected_frame_idx = 0
+        self._preview_paused = False
 
         # Save previous active mode
         self.previous_mode = None
         self.pre_studio_custom_config = None
         if self.parent_app and hasattr(self.parent_app, "mode_list") and self.parent_app.mode_list.currentItem():
             self.previous_mode = self.parent_app.mode_list.currentItem().text()
-            
+
         if self.previous_mode == "Custom Sequence" and self.parent_app and hasattr(self.parent_app, "effect_manager"):
             import copy
-            self.pre_studio_custom_config = copy.deepcopy(self.parent_app.effect_manager.config)
+            self.pre_studio_custom_config = copy.deepcopy(self.parent_app.effect_manager.global_config)
             loaded_frames = self.pre_studio_custom_config.get("frames", [])
             if loaded_frames:
-                self.frames = copy.deepcopy(loaded_frames)
+                self.frames = [self._normalize_frame(f) for f in loaded_frames]
 
         self._update_timer = QTimer(self)
         self._update_timer.setSingleShot(True)
-        self._update_timer.setInterval(100)
+        self._update_timer.setInterval(80)
         self._update_timer.timeout.connect(self._do_live_update_hardware)
 
         self._build_ui()
-        
+
         if getattr(self, 'pre_studio_custom_config', None):
             if "speed" in self.pre_studio_custom_config:
                 self.default_speed_slider.setValue(self.pre_studio_custom_config["speed"])
             if "brightness" in self.pre_studio_custom_config:
                 self.default_bright_slider.setValue(self.pre_studio_custom_config["brightness"])
-                
+
         self.refresh_saved_effects_combo()
+        self._last_loaded_combo_idx = 0
         self.rebuild_frame_list()
         self.load_frame_into_inspector(0)
+        self._clean_snapshot = self._current_snapshot()
 
         # Force physical hardware to software static mode so stream is live
         if self.parent_app:
@@ -1009,37 +761,103 @@ class EffectStudioDialog(QDialog):
                 self.parent_app.effect_manager.set_effect("Custom Sequence")
                 self._do_live_update_hardware()
 
+    @staticmethod
+    def _normalize_frame(frame: dict) -> dict:
+        """Normalize loaded/imported frame dicts to the unified single-hold-time schema."""
+        raw_zones = frame.get("zones", [[0, 0, 0] for _ in range(4)])
+        zones = []
+        for z in range(4):
+            zc = raw_zones[z] if z < len(raw_zones) else [0, 0, 0]
+            zones.append([max(0, min(255, int(zc[c]))) if c < len(zc) else 0 for c in range(3)])
+
+        raw_hold = frame.get("hold_ms", 600)
+        try:
+            hold_ms = int(round(float(raw_hold))) if raw_hold is not None else 600
+        except (TypeError, ValueError):
+            hold_ms = 600
+        if hold_ms <= 0:
+            try:
+                hold_ms = int(round(float(frame.get("transition_ms", 600))))
+            except (TypeError, ValueError):
+                hold_ms = 600
+        hold_ms = max(50, min(20000, hold_ms))
+
+        style = "quick" if str(frame.get("transition_style", "smooth")).strip().lower() == "quick" else "smooth"
+        return {
+            "zones": zones,
+            "hold_ms": hold_ms,
+            "transition_style": style,
+        }
+
     def live_update_hardware(self):
         """Schedules a debounced hardware update to prevent flooding."""
-        if hasattr(self, "_update_timer") and not self._update_timer.isActive():
+        if hasattr(self, "_update_timer"):
             self._update_timer.start()
 
     def _do_live_update_hardware(self):
-        """Pushes current sequence payload live to physical hardware. Emits black static out on 0 frames."""
+        """Pushes current sequence payload (or paused frame preview) live to hardware."""
         if self.parent_app and hasattr(self.parent_app, "effect_manager") and self.parent_app.effect_manager:
             if len(self.frames) == 0:
                 black_sequence = [{
                     "zones": [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]],
                     "hold_ms": 1000,
                     "transition_style": "quick",
-                    "transition_ms": 0
                 }]
                 self.parent_app.effect_manager.update_config("frames", black_sequence)
                 self.parent_app.effect_manager.update_config("speed", 50)
                 self.parent_app.effect_manager.update_config("brightness", 0)
             else:
                 import copy
-                self.parent_app.effect_manager.update_config("frames", copy.deepcopy(self.frames))
+                if getattr(self, "_preview_paused", False) and 0 <= self.selected_frame_idx < len(self.frames):
+                    preview_frames = [{
+                        "zones": copy.deepcopy(self.frames[self.selected_frame_idx]["zones"]),
+                        "hold_ms": 1000,
+                        "transition_style": "quick",
+                    }]
+                else:
+                    preview_frames = copy.deepcopy(self.frames)
+                self.parent_app.effect_manager.update_config("frames", preview_frames)
                 self.parent_app.effect_manager.update_config("speed", self.default_speed_slider.value())
                 self.parent_app.effect_manager.update_config("brightness", self.default_bright_slider.value())
 
+    def _current_snapshot(self):
+        import copy
+        name = self.name_input.text().strip() if hasattr(self, "name_input") else ""
+        speed = self.default_speed_slider.value() if hasattr(self, "default_speed_slider") else 50
+        bright = self.default_bright_slider.value() if hasattr(self, "default_bright_slider") else 100
+        return (name, speed, bright, [self._normalize_frame(f) for f in copy.deepcopy(self.frames)])
+
+    def _is_dirty(self) -> bool:
+        clean = getattr(self, "_clean_snapshot", None)
+        return clean is not None and self._current_snapshot() != clean
+
+    def _confirm_discard_if_dirty(self) -> bool:
+        if not self._is_dirty():
+            return True
+        reply = QMessageBox.question(
+            self,
+            "Unsaved Changes",
+            "You have unsaved changes in Effect Builder. Save before leaving?",
+            QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel,
+            QMessageBox.Save,
+        )
+        if reply == QMessageBox.Save:
+            return bool(self.save_effect_action())
+        return reply == QMessageBox.Discard
+
     def closeEvent(self, event):
+        if not getattr(self, "_closing_confirmed", False) and not self._confirm_discard_if_dirty():
+            event.ignore()
+            return
         if hasattr(self, "_update_timer"):
             self._update_timer.stop()
         self._restore_previous_effect()
         super().closeEvent(event)
 
     def reject(self):
+        if not self._confirm_discard_if_dirty():
+            return
+        self._closing_confirmed = True
         if hasattr(self, "_update_timer"):
             self._update_timer.stop()
         self._restore_previous_effect()
@@ -1072,65 +890,135 @@ class EffectStudioDialog(QDialog):
 
     def _build_ui(self):
         master_layout = QVBoxLayout(self)
-        master_layout.setContentsMargins(14, 14, 14, 14)
-        master_layout.setSpacing(12)
+        master_layout.setContentsMargins(18, 16, 18, 18)
+        master_layout.setSpacing(14)
 
-        # --- Top Header Toolbar Card ---
-        header_card = QGroupBox("EFFECT CONFIGURATION AND PRESETS")
+        # --- Clean Studio Header Bar ---
+        top_bar = QHBoxLayout()
+        top_bar.setContentsMargins(0, 0, 0, 0)
+        top_bar.setSpacing(10)
+
+        title_col = QVBoxLayout()
+        title_col.setSpacing(2)
+        studio_title = QLabel("Effect Builder")
+        studio_title.setStyleSheet("color: #F4F4F6; font-size: 18px; font-weight: 700;")
+        studio_sub = QLabel("Craft custom 4-zone keyframe sequences with live hardware preview.")
+        studio_sub.setStyleSheet("color: #9494A3; font-size: 12px;")
+        title_col.addWidget(studio_title)
+        title_col.addWidget(studio_sub)
+        top_bar.addLayout(title_col, stretch=1)
+
+        self.btn_new = QPushButton("New")
+        self.btn_new.setCursor(Qt.PointingHandCursor)
+        self.btn_new.setFixedHeight(30)
+        self.btn_new.setToolTip("Start a clean new custom effect sequence.")
+        self.btn_new.clicked.connect(self.new_effect_action)
+        top_bar.addWidget(self.btn_new)
+
+        self.btn_import = QPushButton("Import")
+        self.btn_import.setCursor(Qt.PointingHandCursor)
+        self.btn_import.setFixedHeight(30)
+        self.btn_import.setToolTip("Import a custom effect sequence from an external JSON file.")
+        self.btn_import.clicked.connect(self.import_json_action)
+        top_bar.addWidget(self.btn_import)
+
+        self.btn_export = QPushButton("Export")
+        self.btn_export.setCursor(Qt.PointingHandCursor)
+        self.btn_export.setFixedHeight(30)
+        self.btn_export.setToolTip("Export the current effect sequence as a standalone JSON file.")
+        self.btn_export.clicked.connect(self.export_json_action)
+        top_bar.addWidget(self.btn_export)
+
+        self.btn_delete = QPushButton("Delete")
+        self.btn_delete.setCursor(Qt.PointingHandCursor)
+        self.btn_delete.setFixedHeight(30)
+        self.btn_delete.setToolTip("Permanently remove the selected custom effect from your library.")
+        self.btn_delete.setStyleSheet(DANGER_BUTTON_QSS)
+        self.btn_delete.clicked.connect(self.delete_effect_action)
+        top_bar.addWidget(self.btn_delete)
+
+        self.btn_save = QPushButton("Save Effect")
+        self.btn_save.setCursor(Qt.PointingHandCursor)
+        self.btn_save.setFixedHeight(30)
+        self.btn_save.setToolTip("Save this complete animation sequence directly to your custom library.")
+        self.btn_save.setStyleSheet(
+            "QPushButton { background: #00E5FF; color: #09090B; border: none; border-radius: 8px; font-weight: 700; font-size: 12px; padding: 0 16px; }"
+            "QPushButton:hover { background: #33EBFF; }"
+        )
+        self.btn_save.clicked.connect(self.save_effect_action)
+        top_bar.addWidget(self.btn_save)
+
+        master_layout.addLayout(top_bar)
+
+        # --- Config SurfaceCard ---
+        header_card = SurfaceCard(radius=12.0)
         h_layout = QVBoxLayout(header_card)
-        h_layout.setContentsMargins(12, 16, 12, 10)
+        h_layout.setContentsMargins(16, 14, 16, 14)
         h_layout.setSpacing(10)
 
-        # 2x4 Grid layout prevents horizontal text overlapping with compact sliders
-        grid_inputs = QGridLayout()
-        grid_inputs.setHorizontalSpacing(14)
-        grid_inputs.setVerticalSpacing(8)
+        badge_css = (
+            "color: #00E5FF; background-color: #12252C; border: 1px solid #1C4E59; "
+            "border-radius: 6px; padding: 1px 8px; font-size: 11px; font-weight: 700;"
+        )
 
-        lbl_name = QLabel("Effect Name:")
+        grid_inputs = QGridLayout()
+        grid_inputs.setHorizontalSpacing(16)
+        grid_inputs.setVerticalSpacing(10)
+
+        lbl_name = QLabel("Effect Name")
+        lbl_name.setStyleSheet("color: #9494A3; font-size: 12px; font-weight: 600;")
         grid_inputs.addWidget(lbl_name, 0, 0)
         self.name_input = QLineEdit("Custom Effect 1")
-        self.name_input.setFixedHeight(26)
+        self.name_input.setFixedHeight(30)
         self.name_input.setToolTip("Enter a unique title for this custom sequence effect.")
         self.name_input.textChanged.connect(self.live_update_hardware)
         grid_inputs.addWidget(self.name_input, 0, 1)
 
-        lbl_load = QLabel("Load Saved Effect:")
+        lbl_load = QLabel("Saved Effects")
+        lbl_load.setStyleSheet("color: #9494A3; font-size: 12px; font-weight: 600;")
         grid_inputs.addWidget(lbl_load, 0, 2)
         self.effect_selector_combo = QComboBox()
-        self.effect_selector_combo.setFixedHeight(26)
+        self.effect_selector_combo.setFixedHeight(30)
+        self.effect_selector_combo.setStyleSheet(COMBO_QSS)
         self.effect_selector_combo.setToolTip("Select and load a previously created custom effect from your library.")
         self.effect_selector_combo.activated.connect(self.on_load_effect_selected)
         grid_inputs.addWidget(self.effect_selector_combo, 0, 3)
 
-        # Default Speed Slider & Value Label
-        lbl_speed = QLabel("Default Speed:")
+        # Default Speed Slider & Pill
+        lbl_speed = QLabel("Default Speed")
+        lbl_speed.setStyleSheet("color: #9494A3; font-size: 12px; font-weight: 600;")
         grid_inputs.addWidget(lbl_speed, 1, 0)
         speed_box = QHBoxLayout()
-        speed_box.setSpacing(8)
+        speed_box.setSpacing(10)
         self.default_speed_slider = AnimatedSlider(Qt.Horizontal)
         self.default_speed_slider.setRange(1, 100)
         self.default_speed_slider.setValue(50)
+        self.default_speed_slider.setFixedHeight(20)
         self.default_speed_slider.setToolTip("Default animation playback speed percentage when applied.")
         self.default_speed_val_lbl = QLabel("50")
-        self.default_speed_val_lbl.setMinimumWidth(24)
-        self.default_speed_val_lbl.setStyleSheet("color: #00E5FF; font-weight: bold;")
-        self.default_speed_slider.valueChanged.connect(lambda v: (self.default_speed_val_lbl.setText(str(v)), self.live_update_hardware()))
+        self.default_speed_val_lbl.setMinimumWidth(34)
+        self.default_speed_val_lbl.setAlignment(Qt.AlignCenter)
+        self.default_speed_val_lbl.setStyleSheet(badge_css)
+        self.default_speed_slider.valueChanged.connect(self._on_speed_changed)
         speed_box.addWidget(self.default_speed_slider, stretch=1)
         speed_box.addWidget(self.default_speed_val_lbl)
         grid_inputs.addLayout(speed_box, 1, 1)
 
-        # Default Brightness Slider & Value Label
-        lbl_bright = QLabel("Default Brightness:")
+        # Default Brightness Slider & Pill
+        lbl_bright = QLabel("Default Brightness")
+        lbl_bright.setStyleSheet("color: #9494A3; font-size: 12px; font-weight: 600;")
         grid_inputs.addWidget(lbl_bright, 1, 2)
         bright_box = QHBoxLayout()
-        bright_box.setSpacing(8)
+        bright_box.setSpacing(10)
         self.default_bright_slider = AnimatedSlider(Qt.Horizontal)
         self.default_bright_slider.setRange(0, 100)
         self.default_bright_slider.setValue(100)
+        self.default_bright_slider.setFixedHeight(20)
         self.default_bright_slider.setToolTip("Default LED brightness intensity percentage when applied.")
         self.default_bright_val_lbl = QLabel("100")
-        self.default_bright_val_lbl.setMinimumWidth(24)
-        self.default_bright_val_lbl.setStyleSheet("color: #00E5FF; font-weight: bold;")
+        self.default_bright_val_lbl.setMinimumWidth(34)
+        self.default_bright_val_lbl.setAlignment(Qt.AlignCenter)
+        self.default_bright_val_lbl.setStyleSheet(badge_css)
         self.default_bright_slider.valueChanged.connect(lambda v: (self.default_bright_val_lbl.setText(str(v)), self.live_update_hardware()))
         bright_box.addWidget(self.default_bright_slider, stretch=1)
         bright_box.addWidget(self.default_bright_val_lbl)
@@ -1139,253 +1027,322 @@ class EffectStudioDialog(QDialog):
         grid_inputs.setColumnStretch(1, 1)
         grid_inputs.setColumnStretch(3, 1)
         h_layout.addLayout(grid_inputs)
-
-        # Action Buttons Row (Compact Height)
-        r2_box = QHBoxLayout()
-        r2_box.setSpacing(10)
-
-        self.btn_save = QPushButton("Save Effect")
-        self.btn_save.setCursor(Qt.PointingHandCursor)
-        self.btn_save.setFixedHeight(28)
-        self.btn_save.setToolTip("Save this complete animation sequence directly to your custom library.")
-        self.btn_save.setStyleSheet("QPushButton { background: #00E5FF; color: #0E0E12; font-weight: 700; padding: 4px 16px; } QPushButton:hover { background: #00C8E0; }")
-        self.btn_save.clicked.connect(self.save_effect_action)
-        r2_box.addWidget(self.btn_save)
-
-        self.btn_delete = QPushButton("Delete Effect")
-        self.btn_delete.setCursor(Qt.PointingHandCursor)
-        self.btn_delete.setFixedHeight(28)
-        self.btn_delete.setToolTip("Permanently remove the selected custom effect from your library.")
-        self.btn_delete.setStyleSheet("QPushButton { background: #23181D; color: #FF6B6B; border: 1px solid rgba(255, 107, 107, 0.4); padding: 4px 14px; } QPushButton:hover { background-color: #FF5252; color: white; border-color: #FF5252; }")
-        self.btn_delete.clicked.connect(self.delete_effect_action)
-        r2_box.addWidget(self.btn_delete)
-
-        r2_box.addSpacing(12)
-
-        self.btn_import = QPushButton("Import JSON")
-        self.btn_import.setCursor(Qt.PointingHandCursor)
-        self.btn_import.setFixedHeight(28)
-        self.btn_import.setToolTip("Import a custom effect sequence from an external backup JSON file.")
-        self.btn_import.clicked.connect(self.import_json_action)
-        r2_box.addWidget(self.btn_import)
-
-        self.btn_export = QPushButton("Export JSON")
-        self.btn_export.setCursor(Qt.PointingHandCursor)
-        self.btn_export.setFixedHeight(28)
-        self.btn_export.setToolTip("Export the current effect sequence as a standalone JSON file.")
-        self.btn_export.clicked.connect(self.export_json_action)
-        r2_box.addWidget(self.btn_export)
-
-        r2_box.addStretch()
-        h_layout.addLayout(r2_box)
         master_layout.addWidget(header_card, stretch=0)
 
         # --- Main Workspace Split ---
         workspace_layout = QHBoxLayout()
         workspace_layout.setSpacing(14)
 
-        # Left Side: Compact Vertical Frame List
-        left_box = QVBoxLayout()
-        left_box.setSpacing(8)
-        left_lbl = QLabel("SEQUENCE FRAMES")
-        left_lbl.setStyleSheet("color: #00E5FF; font-weight: 700; font-size: 12px; letter-spacing: 1px;")
-        left_box.addWidget(left_lbl)
+        # Left Side: Sequence Timeline Card
+        left_card = SurfaceCard(radius=12.0)
+        left_card.setMinimumWidth(308)
+        left_card.setMaximumWidth(346)
+        left_box = QVBoxLayout(left_card)
+        left_box.setContentsMargins(14, 14, 14, 14)
+        left_box.setSpacing(10)
+
+        left_hdr = QHBoxLayout()
+        left_hdr.setContentsMargins(0, 0, 0, 0)
+        left_lbl = QLabel("SEQUENCE TIMELINE")
+        left_lbl.setStyleSheet("color: #6E6E7D; font-weight: 700; font-size: 10px; letter-spacing: 1.2px;")
+        left_hdr.addWidget(left_lbl)
+        left_hdr.addStretch()
+
+        self.btn_add_frame = QPushButton("+ Add Frame")
+        self.btn_add_frame.setCursor(Qt.PointingHandCursor)
+        self.btn_add_frame.setFixedHeight(26)
+        self.btn_add_frame.setToolTip("Append a new RGB frame to the end of the timeline sequence.")
+        self.btn_add_frame.setStyleSheet(ACCENT_BUTTON_QSS)
+        self.btn_add_frame.clicked.connect(self.add_frame_action)
+        left_hdr.addWidget(self.btn_add_frame)
+        left_box.addLayout(left_hdr)
+
+        timeline_meta_row = QHBoxLayout()
+        timeline_meta_row.setContentsMargins(0, 0, 0, 0)
+        timeline_meta_row.setSpacing(8)
+        self.loop_summary_lbl = QLabel("1 frame · 0.60s loop")
+        self.loop_summary_lbl.setStyleSheet("color: #9494A3; font-size: 11px; font-weight: 500;")
+        timeline_meta_row.addWidget(self.loop_summary_lbl)
+        timeline_meta_row.addStretch()
+
+        self.btn_toggle_play = QPushButton("Playing Loop")
+        self.btn_toggle_play.setCheckable(True)
+        self.btn_toggle_play.setChecked(True)
+        self.btn_toggle_play.setCursor(Qt.PointingHandCursor)
+        self.btn_toggle_play.setFixedHeight(24)
+        self.btn_toggle_play.setToolTip("Toggle between live looping preview and freezing hardware preview on the currently selected frame.")
+        self.btn_toggle_play.clicked.connect(self.toggle_preview_playback)
+        timeline_meta_row.addWidget(self.btn_toggle_play)
+        left_box.addLayout(timeline_meta_row)
+        self._update_play_toggle_style()
 
         self.scroll_area = QScrollArea()
         self.scroll_area.setWidgetResizable(True)
-        self.scroll_area.setMinimumWidth(310)
-        self.scroll_area.setMaximumWidth(350)
-        self.scroll_area.setStyleSheet("QScrollArea { border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; background: rgba(255, 255, 255, 0.02); }")
+        self.scroll_area.setFrameShape(QFrame.NoFrame)
+        self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll_area.setStyleSheet("QScrollArea { border: none; background: transparent; }")
 
         self.scroll_content = QWidget()
+        self.scroll_content.setStyleSheet("background: transparent;")
         self.frames_list_layout = QVBoxLayout(self.scroll_content)
-        self.frames_list_layout.setContentsMargins(8, 8, 8, 8)
+        self.frames_list_layout.setContentsMargins(0, 0, 4, 0)
         self.frames_list_layout.setSpacing(6)
         self.frames_list_layout.setAlignment(Qt.AlignTop)
         self.scroll_area.setWidget(self.scroll_content)
         left_box.addWidget(self.scroll_area, stretch=1)
 
-        self.btn_add_frame = QPushButton("+ Add New Frame")
-        self.btn_add_frame.setCursor(Qt.PointingHandCursor)
-        self.btn_add_frame.setFixedHeight(32)
-        self.btn_add_frame.setToolTip("Append a brand new all-black RGB frame to the end of the timeline sequence.")
-        self.btn_add_frame.setStyleSheet("QPushButton { background-color: rgba(0, 229, 255, 0.14); color: #00E5FF; border: 1px solid rgba(0, 229, 255, 0.4); font-weight: 700; font-size: 12px; } QPushButton:hover { background-color: #00E5FF; color: black; }")
-        self.btn_add_frame.clicked.connect(self.add_frame_action)
-        left_box.addWidget(self.btn_add_frame)
+        workspace_layout.addWidget(left_card, stretch=0)
 
-        workspace_layout.addLayout(left_box, stretch=0)
-
-        # Right Side: Frame Inspector & Controls inside a transparent scroll area to guarantee full visibility
-        right_box = QVBoxLayout()
-        right_box.setSpacing(8)
-
-        self.inspector_group = QGroupBox("FRAME INSPECT AND CONTROLS")
+        # Right Side: Frame Inspector SurfaceCard
+        self.inspector_group = SurfaceCard(radius=12.0)
         ins_main_layout = QVBoxLayout(self.inspector_group)
-        ins_main_layout.setContentsMargins(10, 18, 10, 10)
-        ins_main_layout.setSpacing(10)
+        ins_main_layout.setContentsMargins(18, 16, 18, 16)
+        ins_main_layout.setSpacing(12)
 
-        # Transparent Scroll Area inside Inspector prevents any height compression/clipping of internal boxes
+        ins_hdr = QHBoxLayout()
+        ins_hdr.setContentsMargins(0, 0, 0, 0)
+        ins_hdr.setSpacing(6)
+        self.inspector_lbl = QLabel("Frame 1 Inspector")
+        self.inspector_lbl.setStyleSheet("color: #F4F4F6; font-size: 16px; font-weight: 700;")
+        ins_hdr.addWidget(self.inspector_lbl)
+        ins_hdr.addStretch()
+
+        self.btn_move_up = QPushButton("Up")
+        self.btn_move_up.setFixedHeight(27)
+        self.btn_move_up.setCursor(Qt.PointingHandCursor)
+        self.btn_move_up.setToolTip("Move this frame one step earlier in the sequence.")
+        self.btn_move_up.clicked.connect(self.move_frame_up_action)
+        ins_hdr.addWidget(self.btn_move_up)
+
+        self.btn_move_down = QPushButton("Down")
+        self.btn_move_down.setFixedHeight(27)
+        self.btn_move_down.setCursor(Qt.PointingHandCursor)
+        self.btn_move_down.setToolTip("Move this frame one step later in the sequence.")
+        self.btn_move_down.clicked.connect(self.move_frame_down_action)
+        ins_hdr.addWidget(self.btn_move_down)
+
+        self.btn_dup_frame = QPushButton("Duplicate")
+        self.btn_dup_frame.setFixedHeight(27)
+        self.btn_dup_frame.setCursor(Qt.PointingHandCursor)
+        self.btn_dup_frame.setToolTip("Duplicate the currently selected frame into an identical new frame right after it.")
+        self.btn_dup_frame.clicked.connect(self.duplicate_frame_action)
+        ins_hdr.addWidget(self.btn_dup_frame)
+
+        self.btn_del_frame = QPushButton("Remove")
+        self.btn_del_frame.setFixedHeight(27)
+        self.btn_del_frame.setCursor(Qt.PointingHandCursor)
+        self.btn_del_frame.setToolTip("Delete the currently selected frame from the timeline sequence.")
+        self.btn_del_frame.setStyleSheet(DANGER_BUTTON_QSS)
+        self.btn_del_frame.clicked.connect(self.delete_frame_action)
+        ins_hdr.addWidget(self.btn_del_frame)
+        ins_main_layout.addLayout(ins_hdr)
+
+        ins_div1 = QFrame()
+        ins_div1.setFixedHeight(1)
+        ins_div1.setStyleSheet("background-color: #1F1F27;")
+        ins_main_layout.addWidget(ins_div1)
+
         ins_scroll = QScrollArea()
         ins_scroll.setWidgetResizable(True)
         ins_scroll.setFrameShape(QFrame.NoFrame)
         ins_scroll.setStyleSheet("QScrollArea { border: none; background: transparent; } QWidget#InsContent { background: transparent; }")
-        
+
         ins_content = QWidget()
         ins_content.setObjectName("InsContent")
         ins_layout = QVBoxLayout(ins_content)
-        ins_layout.setContentsMargins(2, 2, 2, 2)
-        ins_layout.setSpacing(12)
+        ins_layout.setContentsMargins(0, 2, 4, 2)
+        ins_layout.setSpacing(14)
 
-        self.inspector_lbl = QLabel("Frame 1 Inspector")
-        self.inspector_lbl.setStyleSheet("color: #FFFFFF; font-size: 14px; font-weight: 700;")
-        ins_layout.addWidget(self.inspector_lbl)
+        # Zone Colors section
+        zone_lbl = QLabel("ZONE COLORS")
+        zone_lbl.setStyleSheet("color: #6E6E7D; font-size: 10px; font-weight: 700; letter-spacing: 1.2px;")
+        ins_layout.addWidget(zone_lbl)
 
-        # 4 Zone Color Swatches & Quick Actions
-        color_box = QGroupBox("Zone Colors and Quick Actions")
-        color_box.setMinimumHeight(100) # Prevents compression to zero height
-        c_layout = QVBoxLayout(color_box)
-        c_layout.setContentsMargins(10, 16, 10, 10)
-        c_layout.setSpacing(10)
-
-        # Row 1: 4 Zone swatches
         z_row = QHBoxLayout()
-        z_row.setSpacing(8)
+        z_row.setSpacing(10)
         self.zone_buttons = []
         for i in range(4):
             btn = QPushButton(f"Zone {i+1}")
             btn.setCursor(Qt.PointingHandCursor)
-            btn.setFixedHeight(30)
+            btn.setFixedHeight(42)
             btn.setToolTip(f"Click to select an RGB color for Keyboard Zone {i+1} on this frame.")
-            btn.setStyleSheet("QPushButton { background: #2A2D3A; color: white; border: 1px solid rgba(255,255,255,0.4); border-radius: 5px; font-weight: 700; font-size: 11px; margin: 0px; padding: 0px; }")
+            btn.setStyleSheet(
+                "QPushButton { background: #1A1A21; color: #F4F4F6; border: 1px solid #2E2E3A; border-radius: 9px; font-weight: 700; font-size: 12px; padding: 0px; }"
+            )
             btn.clicked.connect(lambda *args, z_idx=i: self.pick_zone_color(z_idx))
             self.zone_buttons.append(btn)
             z_row.addWidget(btn)
-        c_layout.addLayout(z_row)
+        ins_layout.addLayout(z_row)
 
-        # Row 2: Animation helpers in compact row
         a_row = QHBoxLayout()
         a_row.setSpacing(8)
         self.btn_set_all = QPushButton("Set All Zones")
         self.btn_set_all.setCursor(Qt.PointingHandCursor)
-        self.btn_set_all.setFixedHeight(26)
+        self.btn_set_all.setFixedHeight(28)
         self.btn_set_all.setToolTip("Apply a single RGB color simultaneously across all 4 zones of this frame.")
-        self.btn_set_all.setStyleSheet("QPushButton { background: #1C1E26; color: #00E5FF; border: 1px solid rgba(0, 229, 255, 0.4); font-weight: 600; padding: 2px 10px; } QPushButton:hover { background: #00E5FF; color: black; }")
+        self.btn_set_all.setStyleSheet(ACCENT_BUTTON_QSS)
         self.btn_set_all.clicked.connect(self.pick_all_zones_color)
         a_row.addWidget(self.btn_set_all, stretch=2)
 
-        self.btn_shift_left = QPushButton("Shift Colors Left")
+        self.btn_gradient_zones = QPushButton("Gradient (Z1→Z4)")
+        self.btn_gradient_zones.setCursor(Qt.PointingHandCursor)
+        self.btn_gradient_zones.setFixedHeight(28)
+        self.btn_gradient_zones.setToolTip("Smoothly blend Zones 2 and 3 between Zone 1 and Zone 4.")
+        self.btn_gradient_zones.clicked.connect(self.gradient_zones_action)
+        a_row.addWidget(self.btn_gradient_zones, stretch=2)
+
+        self.btn_shift_left = QPushButton("Shift Left")
         self.btn_shift_left.setCursor(Qt.PointingHandCursor)
-        self.btn_shift_left.setFixedHeight(26)
+        self.btn_shift_left.setFixedHeight(28)
         self.btn_shift_left.setToolTip("Shift all zone colors one position leftwards across the keyboard layout.")
-        self.btn_shift_left.setStyleSheet("QPushButton { background: #1C1E26; color: #E2E2E2; border: 1px solid rgba(255, 255, 255, 0.18); font-weight: 500; padding: 2px 8px; } QPushButton:hover { background: rgba(255, 255, 255, 0.12); }")
         self.btn_shift_left.clicked.connect(self.shift_colors_left)
         a_row.addWidget(self.btn_shift_left, stretch=1)
 
-        self.btn_shift_right = QPushButton("Shift Colors Right")
+        self.btn_shift_right = QPushButton("Shift Right")
         self.btn_shift_right.setCursor(Qt.PointingHandCursor)
-        self.btn_shift_right.setFixedHeight(26)
+        self.btn_shift_right.setFixedHeight(28)
         self.btn_shift_right.setToolTip("Shift all zone colors one position rightwards across the keyboard layout.")
-        self.btn_shift_right.setStyleSheet("QPushButton { background: #1C1E26; color: #E2E2E2; border: 1px solid rgba(255, 255, 255, 0.18); font-weight: 500; padding: 2px 8px; } QPushButton:hover { background: rgba(255, 255, 255, 0.12); }")
         self.btn_shift_right.clicked.connect(self.shift_colors_right)
         a_row.addWidget(self.btn_shift_right, stretch=1)
-        c_layout.addLayout(a_row)
-        ins_layout.addWidget(color_box)
+        ins_layout.addLayout(a_row)
 
-        # Consolidated Frame Timing & Transition Box
-        time_box = QGroupBox("Frame Timing & Transition Settings")
-        time_box.setMinimumHeight(92)
-        t_layout = QVBoxLayout(time_box)
-        t_layout.setContentsMargins(10, 16, 10, 10)
-        t_layout.setSpacing(10)
+        ins_div2 = QFrame()
+        ins_div2.setFixedHeight(1)
+        ins_div2.setStyleSheet("background-color: #1F1F27;")
+        ins_layout.addWidget(ins_div2)
 
-        t_row1 = QHBoxLayout()
-        t_row1.setSpacing(12)
-        t_row1.addWidget(QLabel("Transition Style:"))
+        # Timing & Loop section (single Hold Time per frame)
+        timing_lbl = QLabel("TIMING AND LOOPING")
+        timing_lbl.setStyleSheet("color: #6E6E7D; font-size: 10px; font-weight: 700; letter-spacing: 1.2px;")
+        ins_layout.addWidget(timing_lbl)
+
+        spin_css = (
+            "QSpinBox { background-color: #18181F; color: #F4F4F6; border: 1px solid #282833; "
+            "border-radius: 8px; padding: 4px 10px; font-size: 12px; font-weight: 600; }"
+            "QSpinBox::up-button, QSpinBox::down-button { width: 0px; }"
+            "QSpinBox:focus { border-color: #00E5FF; }"
+        )
+
+        timing_grid = QGridLayout()
+        timing_grid.setHorizontalSpacing(12)
+        timing_grid.setVerticalSpacing(6)
+
+        lbl_ts = QLabel("Transition Style")
+        lbl_ts.setStyleSheet("color: #9494A3; font-size: 11px; font-weight: 600;")
+        timing_grid.addWidget(lbl_ts, 0, 0)
         self.trans_combo = QComboBox()
         self.trans_combo.addItems(["Smooth", "Quick (Instant)"])
-        self.trans_combo.setFixedHeight(26)
-        self.trans_combo.setMinimumWidth(125)
-        self.trans_combo.setToolTip("Choose between smooth color blending or instant switching to the subsequent frame.")
+        self.trans_combo.setFixedHeight(32)
+        self.trans_combo.setStyleSheet(COMBO_QSS)
+        self.trans_combo.setToolTip(
+            "Smooth: blend steadily into the next frame over Hold Time. "
+            "Quick: stay solid for Hold Time then snap. The last frame controls how the loop returns to Frame 1."
+        )
         self.trans_combo.currentTextChanged.connect(self.on_trans_style_changed)
-        t_row1.addWidget(self.trans_combo)
+        timing_grid.addWidget(self.trans_combo, 1, 0)
 
-        t_row1.addWidget(QLabel("Hold Time (ms):"))
+        lbl_hold = QLabel("Hold Time (ms)")
+        lbl_hold.setStyleSheet("color: #9494A3; font-size: 11px; font-weight: 600;")
+        timing_grid.addWidget(lbl_hold, 0, 1)
         self.hold_spin = QSpinBox()
         self.hold_spin.setRange(50, 20000)
         self.hold_spin.setSingleStep(50)
         self.hold_spin.setValue(600)
-        self.hold_spin.setFixedHeight(26)
-        self.hold_spin.setMinimumWidth(95)
-        self.hold_spin.setToolTip("Duration (in milliseconds) to hold on this frame before starting transition.")
+        self.hold_spin.setFixedHeight(32)
+        self.hold_spin.setStyleSheet(spin_css)
+        self.hold_spin.setToolTip("Duration (in milliseconds) for this frame before reaching the next frame.")
         self.hold_spin.valueChanged.connect(self.on_hold_time_changed)
-        t_row1.addWidget(self.hold_spin)
-        t_row1.addStretch()
-        t_layout.addLayout(t_row1)
+        timing_grid.addWidget(self.hold_spin, 1, 1)
 
-        t_row1b = QHBoxLayout()
-        t_row1b.setSpacing(12)
-        t_row1b.addWidget(QLabel("Transition Time (ms):"))
-        self.trans_ms_spin = QSpinBox()
-        self.trans_ms_spin.setRange(0, 10000)
-        self.trans_ms_spin.setSingleStep(50)
-        self.trans_ms_spin.setValue(400)
-        self.trans_ms_spin.setFixedHeight(26)
-        self.trans_ms_spin.setMinimumWidth(95)
-        self.trans_ms_spin.setToolTip("Duration (in milliseconds) of the transition to the next frame.")
-        self.trans_ms_spin.valueChanged.connect(self.on_trans_ms_changed)
-        t_row1b.addWidget(self.trans_ms_spin)
-        t_row1b.addStretch()
-        t_layout.addLayout(t_row1b)
+        timing_grid.setColumnStretch(0, 1)
+        timing_grid.setColumnStretch(1, 1)
+        ins_layout.addLayout(timing_grid)
 
         t_row2 = QHBoxLayout()
-        t_row2.setSpacing(10)
-        self.btn_apply_trans_all = QPushButton("Apply Transition to All")
-        self.btn_apply_trans_all.setFixedHeight(26)
+        t_row2.setSpacing(8)
+        self.btn_apply_trans_all = QPushButton("Apply Style to All")
+        self.btn_apply_trans_all.setFixedHeight(28)
         self.btn_apply_trans_all.setCursor(Qt.PointingHandCursor)
-        self.btn_apply_trans_all.setToolTip("Instantly apply this Transition Style across every single frame in the timeline.")
-        self.btn_apply_trans_all.setStyleSheet("QPushButton { background: #1C1E26; color: #00E5FF; border: 1px solid rgba(0, 229, 255, 0.35); font-weight: 600; padding: 2px 12px; } QPushButton:hover { background: #00E5FF; color: black; }")
+        self.btn_apply_trans_all.setToolTip("Apply this Transition Style across every frame in the timeline.")
         self.btn_apply_trans_all.clicked.connect(self.apply_trans_to_all)
         t_row2.addWidget(self.btn_apply_trans_all)
 
         self.btn_apply_hold_all = QPushButton("Apply Hold Time to All")
-        self.btn_apply_hold_all.setFixedHeight(26)
+        self.btn_apply_hold_all.setFixedHeight(28)
         self.btn_apply_hold_all.setCursor(Qt.PointingHandCursor)
-        self.btn_apply_hold_all.setToolTip("Instantly set this exact Hold Time (ms) across every single frame in the timeline.")
-        self.btn_apply_hold_all.setStyleSheet("QPushButton { background: #1C1E26; color: #00E5FF; border: 1px solid rgba(0, 229, 255, 0.35); font-weight: 600; padding: 2px 12px; } QPushButton:hover { background: #00E5FF; color: black; }")
+        self.btn_apply_hold_all.setToolTip("Set this exact Hold Time (ms) across every frame in the timeline.")
         self.btn_apply_hold_all.clicked.connect(self.apply_hold_to_all)
         t_row2.addWidget(self.btn_apply_hold_all)
         t_row2.addStretch()
-        t_layout.addLayout(t_row2)
-        ins_layout.addWidget(time_box)
+        ins_layout.addLayout(t_row2)
 
-        # Action Buttons
-        act_row = QHBoxLayout()
-        act_row.setSpacing(10)
-        self.btn_dup_frame = QPushButton("Duplicate Frame")
-        self.btn_dup_frame.setFixedHeight(28)
-        self.btn_dup_frame.setCursor(Qt.PointingHandCursor)
-        self.btn_dup_frame.setToolTip("Duplicate the currently selected frame into an identical new frame right after it.")
-        self.btn_dup_frame.clicked.connect(self.duplicate_frame_action)
-        act_row.addWidget(self.btn_dup_frame)
+        self.loop_hint_lbl = QLabel("")
+        self.loop_hint_lbl.setWordWrap(True)
+        self.loop_hint_lbl.setStyleSheet("color: #7E7E8F; font-size: 11px;")
+        ins_layout.addWidget(self.loop_hint_lbl)
 
-        self.btn_del_frame = QPushButton("Remove Frame")
-        self.btn_del_frame.setFixedHeight(28)
-        self.btn_del_frame.setCursor(Qt.PointingHandCursor)
-        self.btn_del_frame.setToolTip("Delete the currently selected frame from the timeline sequence.")
-        self.btn_del_frame.setStyleSheet("QPushButton { background: #23181D; color: #FF6B6B; border: 1px solid rgba(255, 107, 107, 0.4); padding: 4px 14px; } QPushButton:hover { background-color: #FF5252; color: white; border-color: #FF5252; }")
-        self.btn_del_frame.clicked.connect(self.delete_frame_action)
-        act_row.addWidget(self.btn_del_frame)
-
-        act_row.addStretch()
-        ins_layout.addLayout(act_row)
         ins_layout.addStretch()
-
         ins_scroll.setWidget(ins_content)
-        ins_main_layout.addWidget(ins_scroll)
+        ins_main_layout.addWidget(ins_scroll, stretch=1)
 
-        right_box.addWidget(self.inspector_group, stretch=1)
-        workspace_layout.addLayout(right_box, stretch=1)
+        workspace_layout.addWidget(self.inspector_group, stretch=1)
         master_layout.addLayout(workspace_layout, stretch=1)
+
+    def _on_speed_changed(self, value):
+        self.default_speed_val_lbl.setText(str(value))
+        self._update_loop_summary()
+        self.live_update_hardware()
+
+    def _update_play_toggle_style(self):
+        if not hasattr(self, "btn_toggle_play"):
+            return
+        if self._preview_paused:
+            self.btn_toggle_play.setText("Static Frame")
+            self.btn_toggle_play.setStyleSheet(
+                "QPushButton { background: #262018; color: #FFBD44; border: 1px solid #664D1E; border-radius: 6px; font-size: 11px; font-weight: 700; padding: 0 10px; }"
+                "QPushButton:hover { background: #332A1E; }"
+            )
+        else:
+            self.btn_toggle_play.setText("Playing Loop")
+            self.btn_toggle_play.setStyleSheet(
+                "QPushButton { background: #12252C; color: #00E5FF; border: 1px solid #1C4E59; border-radius: 6px; font-size: 11px; font-weight: 700; padding: 0 10px; }"
+                "QPushButton:hover { background: #163039; }"
+            )
+
+    def toggle_preview_playback(self):
+        self._preview_paused = not self._preview_paused
+        self.btn_toggle_play.setChecked(not self._preview_paused)
+        self._update_play_toggle_style()
+        self._do_live_update_hardware()
+
+    def _update_loop_summary(self):
+        n = len(self.frames)
+        if hasattr(self, "loop_summary_lbl"):
+            if n == 0:
+                self.loop_summary_lbl.setText("0 frames · Black output")
+            else:
+                base_ms = sum(int(f.get("hold_ms", 600) or 600) for f in self.frames)
+                speed_val = self.default_speed_slider.value() if hasattr(self, "default_speed_slider") else 50
+                speed_mult = max(0.1, min(4.0, speed_val / 50.0))
+                real_sec = (base_ms / 1000.0) / speed_mult
+                noun = "frame" if n == 1 else "frames"
+                self.loop_summary_lbl.setText(f"{n} {noun} · {real_sec:.2f}s loop")
+
+        if hasattr(self, "loop_hint_lbl"):
+            if n == 0:
+                self.loop_hint_lbl.setText("Add a frame to start building a looping sequence.")
+            elif n == 1:
+                self.loop_hint_lbl.setText("Single frame holds steady. Add a second frame to animate and loop.")
+            else:
+                last_style = str(self.frames[-1].get("transition_style", "smooth")).lower()
+                if last_style == "quick":
+                    self.loop_hint_lbl.setText(
+                        f"Loop mode: Quick snap (Frame {n} holds solid, then cuts straight back to Frame 1)."
+                    )
+                else:
+                    self.loop_hint_lbl.setText(
+                        f"Loop mode: Smooth blend (Frame {n} glides continuously back into Frame 1 with zero pause)."
+                    )
 
     def refresh_saved_effects_combo(self):
         self.effect_selector_combo.blockSignals(True)
@@ -1397,13 +1354,16 @@ class EffectStudioDialog(QDialog):
         self.effect_selector_combo.blockSignals(False)
 
     def rebuild_frame_list(self):
-        if self.frames_list_layout.count() == len(self.frames):
+        n = len(self.frames)
+        if self.frames_list_layout.count() == n:
             # Optimised update in place
             for idx, f_data in enumerate(self.frames):
                 is_selected = (idx == self.selected_frame_idx)
+                is_last = (idx == n - 1)
                 card = self.frames_list_layout.itemAt(idx).widget()
                 if isinstance(card, FrameCardWidget):
-                    card.update_card(f_data, is_selected)
+                    card.update_card(f_data, is_selected, is_last=is_last)
+            self._update_loop_summary()
             return
 
         while self.frames_list_layout.count():
@@ -1413,8 +1373,10 @@ class EffectStudioDialog(QDialog):
 
         for idx, f_data in enumerate(self.frames):
             is_selected = (idx == self.selected_frame_idx)
-            card = FrameCardWidget(idx, f_data, is_selected, self.select_frame)
+            is_last = (idx == n - 1)
+            card = FrameCardWidget(idx, f_data, is_selected, self.select_frame, is_last=is_last)
             self.frames_list_layout.addWidget(card)
+        self._update_loop_summary()
 
     def select_frame(self, index):
         if 0 <= index < len(self.frames):
@@ -1424,22 +1386,25 @@ class EffectStudioDialog(QDialog):
                 if isinstance(w, FrameCardWidget):
                     w.set_selected(w.index == index)
             self.load_frame_into_inspector(index)
+            if getattr(self, "_preview_paused", False):
+                self.live_update_hardware()
 
     def load_frame_into_inspector(self, index):
         if index < 0 or index >= len(self.frames) or len(self.frames) == 0:
             self.inspector_lbl.setText("No Frames (Black Static Output)")
             for btn in self.zone_buttons:
-                btn.setStyleSheet("background-color: #161822; color: #555555; border: 1px solid rgba(255,255,255,0.1); border-radius: 5px; margin: 0px; padding: 0px;")
+                btn.setStyleSheet("background-color: #141419; color: #52525E; border: 1px solid #22222B; border-radius: 9px; margin: 0px; padding: 0px; font-weight: 600;")
                 btn.setEnabled(False)
             self.btn_set_all.setEnabled(False)
+            self.btn_gradient_zones.setEnabled(False)
             self.btn_shift_left.setEnabled(False)
             self.btn_shift_right.setEnabled(False)
             self.hold_spin.setEnabled(False)
             self.btn_apply_hold_all.setEnabled(False)
             self.trans_combo.setEnabled(False)
             self.btn_apply_trans_all.setEnabled(False)
-            if hasattr(self, "trans_ms_spin"):
-                self.trans_ms_spin.setEnabled(False)
+            self.btn_move_up.setEnabled(False)
+            self.btn_move_down.setEnabled(False)
             self.btn_dup_frame.setEnabled(False)
             self.btn_del_frame.setEnabled(False)
             return
@@ -1447,40 +1412,41 @@ class EffectStudioDialog(QDialog):
         for btn in self.zone_buttons:
             btn.setEnabled(True)
         self.btn_set_all.setEnabled(True)
+        self.btn_gradient_zones.setEnabled(True)
         self.btn_shift_left.setEnabled(True)
         self.btn_shift_right.setEnabled(True)
         self.hold_spin.setEnabled(True)
         self.btn_apply_hold_all.setEnabled(True)
         self.trans_combo.setEnabled(True)
         self.btn_apply_trans_all.setEnabled(True)
-        if hasattr(self, "trans_ms_spin"):
-            self.trans_ms_spin.setEnabled(True)
+        self.btn_move_up.setEnabled(index > 0)
+        self.btn_move_down.setEnabled(index < len(self.frames) - 1)
         self.btn_dup_frame.setEnabled(True)
         self.btn_del_frame.setEnabled(True)
 
         f = self.frames[index]
-        self.inspector_lbl.setText(f"Frame {index + 1} Inspector")
+        is_last = (index == len(self.frames) - 1 and len(self.frames) > 1)
+        self.inspector_lbl.setText(f"Frame {index + 1} Inspector" + (" (Last · Loop Wrap)" if is_last else ""))
 
         zones = f.get("zones", [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]])
         for z in range(4):
-            z_rgb = zones[z] if z < len(zones) else [255, 252, 247]
+            z_rgb = zones[z] if z < len(zones) else [255, 255, 255]
             c = QColor(z_rgb[0], z_rgb[1], z_rgb[2])
             btn = self.zone_buttons[z]
-            btn.setStyleSheet(f"background-color: {c.name()}; color: {'#000' if c.lightness() > 128 else '#FFF'}; font-weight: 700; border: 1px solid rgba(255, 255, 255, 0.6); border-radius: 5px; margin: 0px; padding: 0px;")
+            btn.setToolTip(f"Zone {z + 1}: RGB({c.red()}, {c.green()}, {c.blue()}) · {c.name().upper()}")
+            btn.setStyleSheet(
+                f"QPushButton {{ background-color: {c.name()}; color: {'#09090B' if c.lightness() > 135 else '#F4F4F6'}; font-weight: 700; border: 1px solid #3C3C4A; border-radius: 9px; margin: 0px; padding: 0px; }}"
+                f"QPushButton:hover {{ border: 1.5px solid #00E5FF; }}"
+            )
 
         self.hold_spin.blockSignals(True)
-        self.hold_spin.setValue(f.get("hold_ms", 600))
+        self.hold_spin.setValue(int(round(float(f.get("hold_ms", 600) or 600))))
         self.hold_spin.blockSignals(False)
 
         self.trans_combo.blockSignals(True)
-        style = f.get("transition_style", "smooth")
-        self.trans_combo.setCurrentText("Smooth" if style == "smooth" else "Quick (Instant)")
+        style = str(f.get("transition_style", "smooth")).lower()
+        self.trans_combo.setCurrentText("Quick (Instant)" if style == "quick" else "Smooth")
         self.trans_combo.blockSignals(False)
-        
-        if hasattr(self, "trans_ms_spin"):
-            self.trans_ms_spin.blockSignals(True)
-            self.trans_ms_spin.setValue(f.get("transition_ms", 400))
-            self.trans_ms_spin.blockSignals(False)
 
     def pick_zone_color(self, zone_idx):
         if self.selected_frame_idx < 0 or self.selected_frame_idx >= len(self.frames):
@@ -1489,7 +1455,12 @@ class EffectStudioDialog(QDialog):
         c_rgb = curr_zones[zone_idx] if zone_idx < len(curr_zones) else [0, 0, 0]
         initial_color = QColor(c_rgb[0], c_rgb[1], c_rgb[2])
 
-        color = QColorDialog.getColor(initial_color, self, f"Select Color for Zone {zone_idx+1}")
+        color = QColorDialog.getColor(
+            initial_color,
+            self,
+            f"Select Color for Zone {zone_idx+1}",
+            options=QColorDialog.DontUseNativeDialog,
+        )
         if color.isValid():
             curr_zones[zone_idx] = [color.red(), color.green(), color.blue()]
             self.frames[self.selected_frame_idx]["zones"] = curr_zones
@@ -1504,10 +1475,30 @@ class EffectStudioDialog(QDialog):
         c_rgb = curr_zones[0] if len(curr_zones) > 0 else [0, 0, 0]
         initial_color = QColor(c_rgb[0], c_rgb[1], c_rgb[2])
 
-        color = QColorDialog.getColor(initial_color, self, "Select Color for All Zones")
+        color = QColorDialog.getColor(
+            initial_color,
+            self,
+            "Select Color for All Zones",
+            options=QColorDialog.DontUseNativeDialog,
+        )
         if color.isValid():
             new_rgb = [color.red(), color.green(), color.blue()]
             self.frames[self.selected_frame_idx]["zones"] = [new_rgb[:] for _ in range(4)]
+            self.load_frame_into_inspector(self.selected_frame_idx)
+            self.rebuild_frame_list()
+            self.live_update_hardware()
+
+    def gradient_zones_action(self):
+        """Interpolates Zones 2 and 3 smoothly between Zone 1 and Zone 4."""
+        if self.selected_frame_idx < 0 or self.selected_frame_idx >= len(self.frames):
+            return
+        curr_zones = self.frames[self.selected_frame_idx].get("zones", [[0, 0, 0] for _ in range(4)])
+        if len(curr_zones) == 4:
+            c0 = curr_zones[0]
+            c3 = curr_zones[3]
+            z1 = [int(round(c0[i] + (c3[i] - c0[i]) / 3.0)) for i in range(3)]
+            z2 = [int(round(c0[i] + (c3[i] - c0[i]) * (2.0 / 3.0))) for i in range(3)]
+            self.frames[self.selected_frame_idx]["zones"] = [list(c0), z1, z2, list(c3)]
             self.load_frame_into_inspector(self.selected_frame_idx)
             self.rebuild_frame_list()
             self.live_update_hardware()
@@ -1542,15 +1533,9 @@ class EffectStudioDialog(QDialog):
 
     def on_trans_style_changed(self, text):
         if 0 <= self.selected_frame_idx < len(self.frames):
-            style = "smooth" if "Smooth" in text else "quick"
+            style = "quick" if "Quick" in text else "smooth"
             self.frames[self.selected_frame_idx]["transition_style"] = style
             self.rebuild_frame_list()
-            self.live_update_hardware()
-
-    def on_trans_ms_changed(self, value):
-        if 0 <= self.selected_frame_idx < len(self.frames):
-            self.frames[self.selected_frame_idx]["transition_ms"] = value
-            # self.rebuild_frame_list() # Not strictly necessary to rebuild frame list since we don't show trans_ms on the card, but let's be consistent
             self.live_update_hardware()
 
     def apply_hold_to_all(self):
@@ -1569,6 +1554,24 @@ class EffectStudioDialog(QDialog):
             self.rebuild_frame_list()
             self.live_update_hardware()
 
+    def move_frame_up_action(self):
+        idx = self.selected_frame_idx
+        if 1 <= idx < len(self.frames):
+            self.frames[idx - 1], self.frames[idx] = self.frames[idx], self.frames[idx - 1]
+            self.selected_frame_idx = idx - 1
+            self.rebuild_frame_list()
+            self.load_frame_into_inspector(self.selected_frame_idx)
+            self.live_update_hardware()
+
+    def move_frame_down_action(self):
+        idx = self.selected_frame_idx
+        if 0 <= idx < len(self.frames) - 1:
+            self.frames[idx], self.frames[idx + 1] = self.frames[idx + 1], self.frames[idx]
+            self.selected_frame_idx = idx + 1
+            self.rebuild_frame_list()
+            self.load_frame_into_inspector(self.selected_frame_idx)
+            self.live_update_hardware()
+
     def add_frame_action(self):
         if self.frames and self.selected_frame_idx >= 0:
             ref = self.frames[self.selected_frame_idx]
@@ -1576,14 +1579,12 @@ class EffectStudioDialog(QDialog):
                 "zones": [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]],
                 "hold_ms": ref.get("hold_ms", 600),
                 "transition_style": ref.get("transition_style", "smooth"),
-                "transition_ms": ref.get("transition_ms", 400),
             }
         else:
             new_frame = {
                 "zones": [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]],
                 "hold_ms": 600,
                 "transition_style": "smooth",
-                "transition_ms": 400,
             }
         self.frames.append(new_frame)
         self.selected_frame_idx = len(self.frames) - 1
@@ -1593,8 +1594,7 @@ class EffectStudioDialog(QDialog):
 
     def duplicate_frame_action(self):
         if 0 <= self.selected_frame_idx < len(self.frames):
-            copied = dict(self.frames[self.selected_frame_idx])
-            copied["zones"] = [list(z) for z in copied["zones"]]
+            copied = self._normalize_frame(self.frames[self.selected_frame_idx])
             self.frames.insert(self.selected_frame_idx + 1, copied)
             self.selected_frame_idx += 1
             self.rebuild_frame_list()
@@ -1611,62 +1611,120 @@ class EffectStudioDialog(QDialog):
             self.load_frame_into_inspector(self.selected_frame_idx)
             self.live_update_hardware()
 
-    def save_effect_action(self):
+    def new_effect_action(self):
+        if not self._confirm_discard_if_dirty():
+            return
+        self.name_input.setText("Custom Effect 1")
+        self.default_speed_slider.setValue(50)
+        self.default_bright_slider.setValue(100)
+        self.frames = [
+            {
+                "zones": [[0, 229, 255], [0, 180, 255], [140, 0, 255], [255, 50, 90]],
+                "hold_ms": 600,
+                "transition_style": "smooth",
+            }
+        ]
+        self.selected_frame_idx = 0
+        self.effect_selector_combo.blockSignals(True)
+        self.effect_selector_combo.setCurrentIndex(0)
+        self.effect_selector_combo.blockSignals(False)
+        self._last_loaded_combo_idx = 0
+        self.rebuild_frame_list()
+        self.load_frame_into_inspector(0)
+        self.live_update_hardware()
+        self._clean_snapshot = self._current_snapshot()
+
+    def save_effect_action(self) -> bool:
         name = self.name_input.text().strip()
         if not name:
             QMessageBox.warning(self, "Invalid Name", "Please enter a valid effect name.")
-            return
+            return False
         if self.effect_selector_combo.findText(name) != -1:
             reply = QMessageBox.question(self, "Overwrite?", f"An effect named '{name}' already exists. Overwrite?", QMessageBox.Yes | QMessageBox.No)
-            if reply == QMessageBox.No: return
+            if reply == QMessageBox.No:
+                return False
+        clean_frames = [self._normalize_frame(f) for f in self.frames]
         data = {
             "name": name,
             "loop": True,
             "default_speed": self.default_speed_slider.value(),
             "default_brightness": self.default_bright_slider.value(),
-            "frames": self.frames,
+            "frames": clean_frames,
         }
         saved_path = self.save_custom_effect(data)
         self.refresh_saved_effects_combo()
+        idx = self.effect_selector_combo.findText(name)
+        if idx >= 0:
+            self.effect_selector_combo.blockSignals(True)
+            self.effect_selector_combo.setCurrentIndex(idx)
+            self.effect_selector_combo.blockSignals(False)
+            self._last_loaded_combo_idx = idx
         if self.parent_app and hasattr(self.parent_app, "reload_custom_effects"):
             self.parent_app.reload_custom_effects()
+        self._clean_snapshot = self._current_snapshot()
         QMessageBox.information(self, "Saved", f"Effect '{name}' saved successfully to AppData!\nSaved to: {saved_path}")
+        return True
 
     def delete_effect_action(self):
         name = self.name_input.text().strip()
         data = self.effect_selector_combo.currentData()
+        filepath = data.get("filepath") if (data and isinstance(data, dict)) else None
+        target_name = (data.get("name") if (data and isinstance(data, dict)) else None) or name
+        has_saved_target = bool((filepath and os.path.exists(filepath)) or (name and self.load_custom_effect_by_name(name) is not None))
+        if not has_saved_target:
+            QMessageBox.warning(self, "Nothing Selected", "Select a saved effect or enter an existing saved effect name to delete.")
+            return
+
+        reply = QMessageBox.question(
+            self,
+            "Delete Effect",
+            f"Permanently delete saved effect '{target_name}'?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if reply != QMessageBox.Yes:
+            return
+
         deleted = False
-        if data and isinstance(data, dict):
-            filepath = data.get("filepath")
-            if filepath and os.path.exists(filepath):
-                try:
-                    os.remove(filepath)
-                    deleted = True
-                except Exception as e:
-                    print(f"Error deleting file {filepath}: {e}")
+        if filepath and os.path.exists(filepath):
+            try:
+                os.remove(filepath)
+                deleted = True
+            except Exception as e:
+                print(f"Error deleting file {filepath}: {e}")
         if name and not deleted:
             deleted = self.delete_custom_effect(name)
-            
+
         if deleted:
             self.refresh_saved_effects_combo()
+            self._last_loaded_combo_idx = 0
             if self.parent_app and hasattr(self.parent_app, "reload_custom_effects"):
                 self.parent_app.reload_custom_effects()
-            QMessageBox.information(self, "Deleted", "The selected effect has been permanently deleted.")
+            QMessageBox.information(self, "Deleted", f"Effect '{target_name}' has been permanently deleted.")
         else:
             QMessageBox.warning(self, "Delete Failed", "Could not find or delete the specified effect file.")
 
     def on_load_effect_selected(self, index):
         data = self.effect_selector_combo.currentData()
-        if data and isinstance(data, dict):
-            self.name_input.setText(data.get("name", ""))
-            self.default_speed_slider.setValue(data.get("default_speed", 50))
-            self.default_bright_slider.setValue(data.get("default_brightness", 100))
-            import copy
-            self.frames = copy.deepcopy(data.get("frames", self.frames))
-            self.selected_frame_idx = 0 if len(self.frames) > 0 else -1
-            self.rebuild_frame_list()
-            self.load_frame_into_inspector(self.selected_frame_idx)
-            self.live_update_hardware()
+        if not (data and isinstance(data, dict)):
+            self._last_loaded_combo_idx = 0
+            return
+        if not self._confirm_discard_if_dirty():
+            self.effect_selector_combo.blockSignals(True)
+            self.effect_selector_combo.setCurrentIndex(getattr(self, "_last_loaded_combo_idx", 0))
+            self.effect_selector_combo.blockSignals(False)
+            return
+        self._last_loaded_combo_idx = index
+        self.name_input.setText(data.get("name", ""))
+        self.default_speed_slider.setValue(data.get("default_speed", 50))
+        self.default_bright_slider.setValue(data.get("default_brightness", 100))
+        raw_frames = data.get("frames", [])
+        self.frames = [self._normalize_frame(f) for f in raw_frames] if raw_frames else []
+        self.selected_frame_idx = 0 if len(self.frames) > 0 else -1
+        self.rebuild_frame_list()
+        self.load_frame_into_inspector(self.selected_frame_idx)
+        self.live_update_hardware()
+        self._clean_snapshot = self._current_snapshot()
 
     def import_json_action(self):
         path, _ = QFileDialog.getOpenFileName(self, "Import Custom Effect JSON", "", "JSON Files (*.json)")
@@ -1681,18 +1739,17 @@ class EffectStudioDialog(QDialog):
                         if "zones" not in frame or not isinstance(frame["zones"], list): raise ValueError("Invalid zones format.")
                         if "hold_ms" not in frame or not isinstance(frame["hold_ms"], (int, float)) or frame["hold_ms"] < 0: raise ValueError("Invalid hold_ms.")
                         if "transition_style" not in frame: raise ValueError("Missing transition_style.")
-                    if "frames" in data:
-                        import copy
-                        data["frames"] = copy.deepcopy(data["frames"])
-                        self.name_input.setText(data.get("name", os.path.splitext(os.path.basename(path))[0]))
-                        self.default_speed_slider.setValue(data.get("default_speed", 50))
-                        self.default_bright_slider.setValue(data.get("default_brightness", 100))
-                        self.frames = data["frames"]
-                        self.selected_frame_idx = 0 if len(self.frames) > 0 else -1
-                        self.rebuild_frame_list()
-                        self.load_frame_into_inspector(self.selected_frame_idx)
-                        self.live_update_hardware()
-                        QMessageBox.information(self, "Imported", "Custom effect JSON imported successfully!")
+                    normalized = [self._normalize_frame(fr) for fr in data["frames"]]
+                    self.name_input.setText(data.get("name", os.path.splitext(os.path.basename(path))[0]))
+                    self.default_speed_slider.setValue(data.get("default_speed", 50))
+                    self.default_bright_slider.setValue(data.get("default_brightness", 100))
+                    self.frames = normalized
+                    self.selected_frame_idx = 0 if len(self.frames) > 0 else -1
+                    self.rebuild_frame_list()
+                    self.load_frame_into_inspector(self.selected_frame_idx)
+                    self.live_update_hardware()
+                    self._clean_snapshot = self._current_snapshot()
+                    QMessageBox.information(self, "Imported", "Custom effect JSON imported successfully!")
             except Exception as e:
                 QMessageBox.critical(self, "Import Error", f"Failed to import JSON: {e}")
 
@@ -1706,7 +1763,7 @@ class EffectStudioDialog(QDialog):
                     "loop": True,
                     "default_speed": self.default_speed_slider.value(),
                     "default_brightness": self.default_bright_slider.value(),
-                    "frames": self.frames,
+                    "frames": [self._normalize_frame(f) for f in self.frames],
                 }
                 with open(path, "w", encoding="utf-8") as f:
                     json.dump(data, f, indent=2)

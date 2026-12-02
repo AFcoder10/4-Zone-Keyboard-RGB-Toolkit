@@ -6,9 +6,8 @@ import iconImg from '../assets/rgb_wheel.ico';
 import previewImg from '../assets/preview.png';
 
 function Home() {
-  const [latestRelease, setLatestRelease] = useState(null);
   const [downloadUrl, setDownloadUrl] = useState('https://github.com/AFcoder10/4-Zone-Keyboard-RGB-Toolkit/releases/latest');
-  const [versionText, setVersionText] = useState('Download');
+  const [versionText, setVersionText] = useState('Download v4.0');
   const [repoStats, setRepoStats] = useState({ stars: 0, latestDownloads: 0, forks: 0, lastUpdated: 'N/A' });
 
   useEffect(() => {
@@ -88,8 +87,9 @@ function Home() {
       let latestDls = 0;
       if (Array.isArray(releasesData) && releasesData.length > 0) {
         const latest = releasesData[0];
-        setLatestRelease(latest);
-        const exeAsset = latest.assets?.find(asset => asset.name.endsWith('.exe'));
+        const exeAsset =
+          latest.assets?.find(asset => asset.name.endsWith('.exe') && !asset.name.includes('Setup')) ||
+          latest.assets?.find(asset => asset.name.endsWith('.exe'));
         if (exeAsset) {
           setDownloadUrl(exeAsset.browser_download_url);
           setVersionText(`Download ${latest.tag_name}`);
@@ -124,13 +124,13 @@ function Home() {
       <nav>
         <div className="nav-inner">
           <Link to="/" className="nav-logo">
-            <img src={iconImg} alt="4ZoneRGB" width="24" height="24" />
-            <span>4 Zone RGB Toolkit</span>
+            <img src={iconImg} alt="4-Zone RGB Toolkit" width="24" height="24" />
+            <span>4-Zone RGB Toolkit</span>
           </Link>
           <div className="nav-links">
+            <a href="#" onClick={(e) => { e.preventDefault(); document.getElementById('whats-new').scrollIntoView({ behavior: 'smooth' }); }}>v4.0</a>
             <a href="#" onClick={(e) => { e.preventDefault(); document.getElementById('features').scrollIntoView({ behavior: 'smooth' }); }}>Features</a>
             <Link to="/changelog">Changelog</Link>
-            <a href="https://rgb-toolkit-telemetry.vercel.app" target="_blank" rel="noreferrer">Telemetry</a>
             <a href="https://discord.gg/ecKwmsDBXg" target="_blank" rel="noreferrer">Discord</a>
             <a href={downloadUrl} className="nav-cta">{versionText}</a>
           </div>
@@ -139,13 +139,13 @@ function Home() {
 
       <header className="hero">
         <div className="hero-inner">
-          <p className="eyebrow anim" style={{ '--d': 0 }}>Open-source · Free forever</p>
+          <p className="eyebrow anim" style={{ '--d': 0 }}>v4.0 Out Now · Open-source &amp; Free forever</p>
           <h1 style={{ '--d': 1 }}>
             { "Unlock Your Laptop's".split('').map((char, index) => <span key={`a-${index}`} className="letter" style={{ opacity: 0 }}>{char === ' ' ? '\u00A0' : char}</span>) }
             <br />
             <span className="grad grad-reveal" style={{ opacity: 0, filter: "blur(16px)" }}>True Colors</span>
           </h1>
-          <p className="subtitle anim" style={{ '--d': 2 }}>Hardware &amp; software RGB control designed for Lenovo LOQ and Legion laptops.</p>
+          <p className="subtitle anim" style={{ '--d': 2 }}>Hardware &amp; software RGB control, custom sequence builder, and community marketplace built for Lenovo LOQ and Legion laptops.</p>
           <div className="hero-btns anim" style={{ '--d': 3 }}>
             <a href={downloadUrl} className="btn-fill">{versionText}</a>
             <Link to="/changelog" className="btn-outline">View Changelog</Link>
@@ -174,12 +174,39 @@ function Home() {
       </header>
 
       <section className="showcase anim-scroll">
-        <img src={previewImg} alt="App preview" />
+        <img src={previewImg} alt="4-Zone RGB Toolkit v4.0 UI preview" />
+      </section>
+
+      <section id="whats-new" className="highlights">
+        <h2 className="anim-scroll">What&apos;s New in v4.0</h2>
+        <p className="features-lead anim-scroll">Built for smoother motion, faster response, and effortless customization.</p>
+        <div className="highlights-grid">
+          <div className="highlight-card anim-scroll">
+            <span className="highlight-tag">UI Overhaul</span>
+            <h3>Refreshed Deep-Dark Workspace</h3>
+            <p>Redesigned with the bundled Nohemi typeface, tactile surface cards, fixed non-resizable windows, an All-Zones quick picker, and an upgraded interactive keyboard preview.</p>
+          </div>
+          <div className="highlight-card anim-scroll">
+            <span className="highlight-tag">Low Latency</span>
+            <h3>Ambient Sync &amp; Audio v2</h3>
+            <p>Screen capture latency cut cleanly with flash-transient highlights for explosions and strobes, plus anti-flash beat tracking across all 4 zones in Live Audio Visualizer.</p>
+          </div>
+          <div className="highlight-card anim-scroll">
+            <span className="highlight-tag">Builder 1.0</span>
+            <h3>Seamless Effect Builder</h3>
+            <p>Single Hold Time per frame, zero-pause smooth looping controlled by your last frame, Up/Down frame reordering, Z1–Z4 gradients, and live preview freeze toggle.</p>
+          </div>
+          <div className="highlight-card anim-scroll">
+            <span className="highlight-tag">Marketplace 1.0</span>
+            <h3>Community Marketplace</h3>
+            <p>Clean 2-column cards with instant search, sorting, live counts, Saved badges, in-modal preset previewing, and direct Custom Sequence sharing.</p>
+          </div>
+        </div>
       </section>
 
       <section id="features" className="features">
         <h2 className="anim-scroll">Features</h2>
-        <p className="features-lead anim-scroll">All the controls you need — nothing you don't.</p>
+        <p className="features-lead anim-scroll">All the controls you need — nothing you don&apos;t.</p>
 
         <div className="glossary-grid">
           <div className="glossary-col anim-scroll">
@@ -193,14 +220,15 @@ function Home() {
               <li><strong>Wave</strong> — Classic RGB wave effect traversing the keyboard.</li>
             </ul>
 
-            <h3 className="mt-xl">App Utilities</h3>
-            <p className="col-desc">Built-in settings for a seamless, automated experience.</p>
+            <h3 className="mt-xl">Builder, Marketplace &amp; Utilities</h3>
+            <p className="col-desc">Built-in tools and automation for a seamless experience.</p>
             <ul className="feature-list">
-              <li><strong>Auto-Launch</strong> — Starts silently with Windows.</li>
-              <li><strong>Auto-Off Battery</strong> — Disables RGB when unplugged to save power.</li>
-              <li><strong>Live Telemetry</strong> — View real-time statistics of active users currently using the app globally.</li>
-              <li><strong>System Tray</strong> — Runs quietly in the background.</li>
-              <li><strong>Hotkeys</strong> — Quickly cycle modes, toggle effects, or adjust brightness using keyboard shortcuts.</li>
+              <li><strong>Effect Builder</strong> — Design custom 4-zone loops with per-frame timing, gradients, and instant hardware preview.</li>
+              <li><strong>Community Marketplace</strong> — Discover, preview, and download presets or custom sequences shared by users.</li>
+              <li><strong>Cinema Mode &amp; Display Sync</strong> — Auto-dims on fullscreen video and turns off LEDs when your display sleeps or locks.</li>
+              <li><strong>Auto-Launch &amp; System Tray</strong> — Starts silently with Windows and stays out of the way.</li>
+              <li><strong>Auto-Off on Battery</strong> — Conserves laptop power when unplugged.</li>
+              <li><strong>Global Hotkeys</strong> — Switch lighting modes, presets, or brightness from anywhere.</li>
             </ul>
           </div>
 
@@ -208,19 +236,20 @@ function Home() {
             <h3>Software Modes</h3>
             <p className="col-desc">Highly reactive lighting powered by optimized software algorithms.</p>
             <ul className="feature-list">
-              <li><strong>Ambient Screen</strong> — Synchronizes your keyboard colors with whatever is displayed on your monitor.</li>
-              <li><strong>Audio Visualizer</strong> — Real-time reactive lighting based on your system's audio output.</li>
-              <li><strong>Battery Visualizer</strong> — Turns your keyboard into a live battery gauge.</li>
-              <li><strong>Pomodoro Timer</strong> — Productivity lighting that tracks your work and break intervals visually.</li>
-              <li><strong>Mouse-Reactive</strong> — Lights up the keyboard zones corresponding to your cursor position.</li>
-              <li><strong>Temperature</strong> — Changes color based on your system's CPU/GPU temperatures.</li>
-              <li><strong>Smooth Wave</strong> — A highly customizable, fluid color wave that travels across zones.</li>
-              <li><strong>Lightning</strong> — Random, high-intensity flashes mimicking a thunderstorm.</li>
-              <li><strong>Party</strong> — Fast-paced, random, and energetic color cycling.</li>
-              <li><strong>Realistic Fire</strong> — Warm, flickering gradient animations simulating burning flames.</li>
-              <li><strong>Scanner</strong> — A sweeping light effect similar to classic sci-fi visors.</li>
-              <li><strong>Aurora Borealis</strong> — Slow, majestic color blending inspired by the northern lights.</li>
-              <li><strong>Meteor Shower</strong> — Streaks of light falling rapidly across the keyboard.</li>
+              <li><strong>Ambient Screen Color</strong> — Low-latency screen sync with smooth zone blending and flash transient punch.</li>
+              <li><strong>Live Audio Visualizer</strong> — Smooth, beat-reactive lighting mapped dynamically to your system audio output.</li>
+              <li><strong>Custom Sequence</strong> — Play back custom multi-frame keyframe loops created in Effect Builder.</li>
+              <li><strong>Smooth Wave</strong> — Fluid gradient sweep across all 4 zones with custom palettes and Fill Mode wipes.</li>
+              <li><strong>Reactive Typing</strong> — Per-key zone ripple and fade animations triggered as you type.</li>
+              <li><strong>Lightning</strong> — Atmospheric storm flashes with clean white highlights.</li>
+              <li><strong>Battery Visualizer</strong> — Live charge-level gauge mapped across the keyboard zones.</li>
+              <li><strong>Mouse-Reactive Aura</strong> — Lights up keyboard zones matching your cursor position.</li>
+              <li><strong>Temperature</strong> — Dynamic thermal color indicator driven by CPU/GPU temperatures.</li>
+              <li><strong>Party</strong> — Energetic rhythm cycling across zones.</li>
+              <li><strong>Realistic Fire</strong> — Warm flickering flame simulation across zones.</li>
+              <li><strong>Scanner (Cylon)</strong> — Smooth sweeping visor sweep across all 4 zones.</li>
+              <li><strong>Aurora Borealis</strong> — Slow, organic northern lights color drift.</li>
+              <li><strong>Meteor Shower</strong> — Streaks of light darting across the keyboard.</li>
             </ul>
           </div>
         </div>

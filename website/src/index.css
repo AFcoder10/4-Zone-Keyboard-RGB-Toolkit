@@ -4,22 +4,39 @@
 
 /* ── Fonts ───────────────────────────────────────── */
 @font-face {
-  font-family: 'SF Pro Display';
-  src: url('/assets/regular.otf') format('opentype');
+  font-family: 'Nohemi';
+  src: url('/assets/fonts/Nohemi-Regular.woff2') format('woff2');
   font-weight: 400;
   font-style: normal;
+  font-display: swap;
 }
 @font-face {
-  font-family: 'SF Pro Display';
-  src: url('/assets/bold.otf') format('opentype');
+  font-family: 'Nohemi';
+  src: url('/assets/fonts/Nohemi-Medium.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Nohemi';
+  src: url('/assets/fonts/Nohemi-SemiBold.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Nohemi';
+  src: url('/assets/fonts/Nohemi-Bold.woff2') format('woff2');
   font-weight: 700;
   font-style: normal;
+  font-display: swap;
 }
 @font-face {
-  font-family: 'SF Pro Display';
-  src: url('/assets/heavy.otf') format('opentype');
-  font-weight: 900;
+  font-family: 'Nohemi';
+  src: url('/assets/fonts/Nohemi-ExtraBold.woff2') format('woff2');
+  font-weight: 800;
   font-style: normal;
+  font-display: swap;
 }
 
 /* ── Reset ───────────────────────────────────────── */
@@ -41,7 +58,7 @@ html {
 }
 
 body {
-  font-family: 'SF Pro Display', -apple-system, sans-serif;
+  font-family: 'Nohemi', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   background: transparent;
   color: var(--text);
   -webkit-font-smoothing: antialiased;
@@ -227,8 +244,82 @@ nav {
   display: block;
   width: 100%;
   border-radius: 14px;
-  border: 1px solid var(--border);
-  box-shadow: 0 30px 60px -15px rgba(0,0,0,0.5);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 30px 70px -15px rgba(0, 200, 255, 0.14), 0 30px 60px -15px rgba(0,0,0,0.65);
+  transition: transform 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease;
+}
+
+.showcase img:hover {
+  transform: translateY(-2px);
+  border-color: rgba(0, 200, 255, 0.32);
+  box-shadow: 0 36px 80px -15px rgba(0, 200, 255, 0.22), 0 30px 60px -15px rgba(0,0,0,0.7);
+}
+
+/* ── v4.0 Highlights ─────────────────────────────── */
+.highlights {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 0 24px 80px;
+}
+
+.highlights h2 {
+  font-size: 1.8rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-align: center;
+  margin-bottom: 10px;
+}
+
+.highlights-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+}
+
+.highlight-card {
+  background: rgba(18, 18, 22, 0.72);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 12px;
+  padding: 20px 22px;
+  transition: border-color 0.25s ease, transform 0.25s ease;
+}
+
+.highlight-card:hover {
+  border-color: rgba(0, 200, 255, 0.35);
+  transform: translateY(-2px);
+}
+
+.highlight-tag {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--accent);
+  background: var(--accentA);
+  border: 1px solid rgba(0, 200, 255, 0.24);
+  border-radius: 6px;
+  padding: 2px 8px;
+  margin-bottom: 10px;
+}
+
+.highlight-card h3 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin-bottom: 6px;
+  color: var(--text);
+}
+
+.highlight-card p {
+  font-size: 0.88rem;
+  color: #a6a6b3;
+  line-height: 1.55;
+}
+
+@media (max-width: 768px) {
+  .highlights-grid { grid-template-columns: 1fr; }
 }
 
 /* ── Feature Glossary ────────────────────────────── */

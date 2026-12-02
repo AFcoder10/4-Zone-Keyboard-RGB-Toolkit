@@ -2,30 +2,14 @@
 import sys
 import subprocess
 import os
-import platform
 from utils.system_info import get_laptop_model
 import time
-import colorsys
 import ctypes
 import json
 from ctypes.wintypes import MSG, RECT
 
 try:
-    import mss
-    from PIL import Image
-
-    HAS_MSS = True
-    try:
-        import mss.windows
-        # Disable CAPTUREBLT to prevent mouse cursor flickering during rapid screen captures (fixes Issue #12)
-        mss.windows.CAPTUREBLT = 0
-    except (ImportError, AttributeError):
-        pass
-except ImportError:
-    HAS_MSS = False
-try:
-    from pynput import keyboard  # noqa: F401
-
+    import pynput  # noqa: F401
     HAS_PYNPUT = True
 except ImportError:
     HAS_PYNPUT = False
@@ -45,13 +29,10 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
-    QSlider,
     QColorDialog,
-    QGroupBox,
     QGridLayout,
     QSizePolicy,
     QStackedLayout,
-    QCheckBox,
     QSystemTrayIcon,
     QMenu,
     QComboBox,
@@ -66,8 +47,8 @@ from PySide6.QtWidgets import (
     QTabWidget,
     QScrollArea,
     QLineEdit,
-    QSpinBox,
     QAbstractItemView,
+    QToolButton,
 )
 from PySide6.QtCore import (
     Qt,
@@ -78,11 +59,11 @@ from PySide6.QtCore import (
     QThread,
     QPropertyAnimation,
     QEasingCurve,
-    QVariantAnimation,
     QUrl,
     Slot,
+    QEvent,
 )
-from PySide6.QtGui import QColor, QFont, QIcon, QAction, QDesktopServices
+from PySide6.QtGui import QColor, QIcon, QAction, QDesktopServices
 from mobile_server import MobileServer
 import winreg
 from core.keyboard import RGBKeyboard
@@ -94,20 +75,34 @@ from core.theater_mode import (
     GUID_CONSOLE_DISPLAY_STATE,
     GUID_MONITOR_POWER_ON,
     GUID_SESSION_DISPLAY_STATUS,
-    guid_equals,
 )
 from custom_builder_gui import (
     _normalize_hotkey_key_name,
     FadeDialog,
-    AnimatedSlider,
     AnimatedInfoIcon,
-    GlowButton,
-    CustomTitleBar,
     LogsDialog,
-    KeyboardPreviewWidget,
     HotkeyDialog,
     GifSplashScreen,
     EffectStudioDialog,
+)
+from ui import (
+    APP_STYLESHEET,
+    SETTINGS_TABS_QSS,
+    COMBO_QSS,
+    MENU_QSS,
+    PILL_BUTTON_QSS,
+    ACCENT_BUTTON_QSS,
+    DANGER_BUTTON_QSS,
+    MainShellFrame,
+    SurfaceCard,
+    SmoothToggle,
+    MinimalTitleBar,
+    InteractiveKeyboardWidget,
+    SlimControlRow,
+    AllZonesColorBar,
+    CheckmarkBox,
+    apply_app_theme,
+    lock_fixed_dialog,
 )
 import threading
 from threading import Lock
@@ -118,7 +113,7 @@ import tempfile
 import traceback
 
 
-CURRENT_VERSION = "v3.4"
+CURRENT_VERSION = "v4.0"
 
 
 class SYSTEM_POWER_STATUS(ctypes.Structure):
@@ -492,85 +487,17 @@ class UpdateDownloader(QThread):
             if not self._is_canceled:
                 self.error.emit(str(e))
 
-class TelemetryClient:
-    def __init__(self, app_ref, endpoint_url="https://rgb-toolkit-telemetry.vercel.app/api"):
-        self.app_ref = app_ref
-        self.endpoint_url = endpoint_url
-        self.laptop_name = platform.node()
-        self.laptop_model = get_laptop_model()
-        self.running = False
-        self.thread = None
-
-    def start(self):
-        if self.running: return
-        self.running = True
-        self.thread = threading.Thread(target=self._loop, daemon=True)
-        self.thread.start()
-        
-    def stop(self):
-        self.running = False
-        threading.Thread(target=self._send_status, args=("offline",), daemon=True).start()
-        if self.thread:
-            self.thread.join(timeout=0.1)
-
-    def _loop(self):
-        self._send_status("online")
-        while self.running:
-            for _ in range(300): # 5 minutes sleep in 1s increments to allow fast shutdown
-                if not self.running: return
-                time.sleep(1)
-            self._send_status("online")
-
-    def _send_status(self, status):
-        try:
-            from PySide6.QtCore import QSettings
-            settings = QSettings("4ZoneRgbToolkit", "Preferences")
-            val = settings.value("telemetry_enabled", True)
-            enabled = str(val).lower() == "true" if isinstance(val, str) else bool(val)
-            if not enabled:
-                return
-        except Exception:
-            pass
-        try:
-            current_effect = "Unknown"
-            if hasattr(self.app_ref, "current_mode_name") and self.app_ref.current_mode_name:
-                current_effect = self.app_ref.current_mode_name
-            data = json.dumps({
-                "laptopName": self.laptop_name,
-                "model": self.laptop_model,
-                "status": status,
-                "effect": current_effect
-            }).encode('utf-8')
-            req = urllib.request.Request(self.endpoint_url, data=data, headers={'Content-Type': 'application/json'}, method='POST')
-            urllib.request.urlopen(req, timeout=5.0)
-        except Exception:
-            pass
-
-
 class RGBControllerApp(QMainWindow):
     # ***<module>.RGBControllerApp: Failure: Different bytecode
     update_available = Signal(str, str, str)
 
     def __init__(self):
         super().__init__()
+        apply_app_theme(QApplication.instance())
         self.setWindowTitle("4 Zone Rgb Toolkit")
-        # One-time telemetry activation for v3.3 update (leaves future changes to user)
-        pref_settings = QSettings("4ZoneRgbToolkit", "Preferences")
-        migrated_val = pref_settings.value("telemetry_v3_3_migrated", False)
-        already_migrated = (
-            str(migrated_val).lower() == "true"
-            if isinstance(migrated_val, str)
-            else bool(migrated_val)
-        )
-        if not already_migrated:
-            pref_settings.setValue("telemetry_enabled", True)
-            pref_settings.setValue("telemetry_v3_3_migrated", True)
-            pref_settings.sync()
 
         self.laptop_model = get_laptop_model()
-        self.telemetry = TelemetryClient(self)
         self.custom_colors = [0] * 12
-        self.telemetry.start()
         
         self.mobile_server = MobileServer(self, port=6767)
         self.mobile_server.start()
@@ -583,7 +510,7 @@ class RGBControllerApp(QMainWindow):
             print(f"Failed to start FastAPI server: {e}")
         
         self.original_exe_path = _resolve_original_exe_path()
-        self.setMinimumSize(500, 480)
+        self.setFixedSize(880, 590)
         self.icon_path = os.path.join(
             os.path.dirname(__file__), "assets", "rgb_wheel.ico"
         )
@@ -593,7 +520,6 @@ class RGBControllerApp(QMainWindow):
             | Qt.CustomizeWindowHint
             | Qt.WindowSystemMenuHint
             | Qt.WindowMinimizeButtonHint
-            | Qt.WindowMaximizeButtonHint
             | Qt.WindowCloseButtonHint
         )
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -605,77 +531,50 @@ class RGBControllerApp(QMainWindow):
             )
         except Exception:
             pass
-        self.setStyleSheet(
-            "\n            QMainWindow {\n                background-color: transparent;\n            }\n            #MainContainer {\n                background-color: #0E0E12;\n                border: 1px solid rgba(255, 255, 255, 0.08);\n                border-radius: 12px;\n            }\n            QLabel {\n                color: #E2E2E2;\n                font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;\n                font-size: 14px;\n            }\n            QGroupBox {\n                color: #00E5FF;\n                font-weight: 600;\n                font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;\n                font-size: 13px;\n                border: 1px solid rgba(255, 255, 255, 0.05);\n                border-radius: 10px;\n                background-color: rgba(255, 255, 255, 0.02);\n                margin-top: 24px;\n                padding-top: 15px;\n            }\n            QGroupBox::title {\n                subcontrol-origin: margin;\n                left: 12px;\n                padding: 0 6px 0 6px;\n                background-color: transparent;\n            }\n            QListWidget {\n                background-color: #1A1A1E;\n                color: #FFFFFF;\n                border: 1px solid rgba(255, 255, 255, 0.1);\n                border-radius: 8px;\n                padding: 4px;\n                font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;\n                font-size: 13px;\n                outline: none;\n            }\n            QListWidget::item {\n                padding: 10px;\n                border-radius: 4px;\n                margin-bottom: 2px;\n            }\n            QListWidget::item:hover {\n                background-color: rgba(0, 229, 255, 0.1);\n            }\n            QListWidget::item:selected {\n                background-color: #00E5FF;\n                color: #0E0E12;\n                font-weight: 600;\n            }\n            QPushButton {\n                background-color: #1A1A1E;\n                color: white;\n                border: 1px solid rgba(255, 255, 255, 0.1);\n                border-radius: 6px;\n                padding: 8px 16px;\n                font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;\n                font-size: 13px;\n                font-weight: 500;\n            }\n            QPushButton:hover {\n                background-color: #00E5FF;\n                color: black;\n                font-weight: 600;\n                border: 1px solid #00E5FF;\n            }\n            QPushButton:pressed {\n                background-color: #00B3CC;\n                border: 1px solid #00B3CC;\n            }\n            QSlider::groove:horizontal {\n                border: none;\n                height: 6px;\n                background: #2A2A2E;\n                border-radius: 3px;\n            }\n            QSlider::sub-page:horizontal {\n                background: #00E5FF;\n                border-radius: 3px;\n            }\n            QSlider::handle:horizontal {\n                background: #FFFFFF;\n                border: 2px solid #00E5FF;\n                width: 14px;\n                height: 14px;\n                margin: -4px 0;\n                border-radius: 7px;\n            }\n            QSlider::handle:horizontal:hover {\n                background: #00E5FF;\n            }\n            QSlider::sub-page:horizontal:disabled {\n                background: #444444;\n            }\n            QSlider::handle:horizontal:disabled {\n                border: 2px solid #555555;\n                background: #666666;\n            }\n        "
-        )
+        self.setStyleSheet(APP_STYLESHEET)
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
         master_layout = QVBoxLayout(central_widget)
         master_layout.setContentsMargins(0, 0, 0, 0)
-        main_container = QWidget()
+        main_container = MainShellFrame()
         main_container.setObjectName("MainContainer")
+        main_container.setProperty("maximized", False)
+        self.main_container = main_container
         master_layout.addWidget(main_container)
         app_layout = QVBoxLayout(main_container)
         app_layout.setContentsMargins(0, 0, 0, 0)
         app_layout.setSpacing(0)
-        self.title_bar = CustomTitleBar(self)
+        self.title_bar = MinimalTitleBar(self, self.icon_path)
         app_layout.addWidget(self.title_bar)
         self.stack = QStackedLayout()
         app_layout.addLayout(self.stack)
         main_view = QWidget()
-        main_layout = QVBoxLayout(main_view)
+        main_layout = QHBoxLayout(main_view)
         QApplication.processEvents()
-        main_layout.setContentsMargins(20, 10, 20, 20)
-        main_layout.setSpacing(15)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
         self.stack.addWidget(main_view)
         self.settings_view = QWidget()
         settings_layout = QVBoxLayout(self.settings_view)
-        settings_layout.setContentsMargins(20, 10, 20, 20)
+        settings_layout.setContentsMargins(24, 16, 24, 20)
+        settings_layout.setSpacing(12)
         settings_header = QHBoxLayout()
         settings_header.addWidget(
             QLabel(
                 "Settings",
-                styleSheet="color: #00E5FF; font-size: 20px; font-weight: bold;",
+                styleSheet="color: #F4F4F6; font-size: 18px; font-weight: 700;",
             )
         )
         settings_header.addStretch()
-        self.btn_close_settings = QPushButton("✕")
-        self.btn_close_settings.setFixedSize(30, 30)
-        self.btn_close_settings.setStyleSheet(
-            "QPushButton { background: transparent; color: white; font-weight: bold; font-size: 18px; border: none; } QPushButton:hover { color: #FF605C; }"
-        )
+        self.btn_close_settings = QPushButton("Done")
+        self.btn_close_settings.setFixedHeight(28)
+        self.btn_close_settings.setCursor(Qt.PointingHandCursor)
+        self.btn_close_settings.setStyleSheet(ACCENT_BUTTON_QSS)
         self.btn_close_settings.clicked.connect(self.toggle_settings)
         settings_header.addWidget(self.btn_close_settings)
         settings_layout.addLayout(settings_header)
         self.settings_tabs = QTabWidget()
-        self.settings_tabs.setStyleSheet("""
-            QTabWidget::pane { 
-                border: 1px solid rgba(255, 255, 255, 0.05); 
-                background: rgba(255, 255, 255, 0.02);
-                border-radius: 8px;
-                margin-top: -1px;
-            }
-            QTabBar::tab {
-                background: transparent; 
-                color: #888888; 
-                padding: 10px 20px; 
-                border-bottom: 2px solid transparent;
-                font-family: 'Segoe UI Variable'; 
-                font-size: 13px;
-                font-weight: 500;
-                margin-right: 4px;
-            }
-            QTabBar::tab:selected { 
-                color: #00E5FF; 
-                border-bottom: 2px solid #00E5FF;
-                font-weight: bold; 
-                background: rgba(0, 229, 255, 0.05);
-            }
-            QTabBar::tab:hover:!selected { 
-                color: #E2E2E2;
-                background: rgba(255, 255, 255, 0.05); 
-            }
-        """)
+        self.settings_tabs.setStyleSheet(SETTINGS_TABS_QSS)
 
         general_tab = QWidget()
         general_layout = QVBoxLayout(general_tab)
@@ -688,196 +587,150 @@ class RGBControllerApp(QMainWindow):
         gen_content = QWidget()
         gen_content.setObjectName("GenScrollContent")
         gen_content_layout = QVBoxLayout(gen_content)
-        gen_content_layout.setContentsMargins(0, 0, 10, 0)
-
-        on_icon_path = os.path.join(
-            os.path.dirname(__file__), "assets", "toggle_on.svg"
-        ).replace("\\", "/")
-        off_icon_path = os.path.join(
-            os.path.dirname(__file__), "assets", "toggle_off.svg"
-        ).replace("\\", "/")
-        toggle_css = f'\n            QCheckBox {{ color: #E2E2E2; font-size: 13px; spacing: 12px; padding: 4px; }}\n            QCheckBox::indicator {{ width: 36px; height: 20px; }}\n            QCheckBox::indicator:unchecked {{ image: url("{off_icon_path}"); }}\n            QCheckBox::indicator:checked {{ image: url("{on_icon_path}"); }}\n        '
+        gen_content_layout.setContentsMargins(4, 0, 10, 0)
+        gen_content_layout.setSpacing(6)
 
         def create_section_header(title):
             container = QWidget()
             layout = QHBoxLayout(container)
-            layout.setContentsMargins(0, 15, 0, 5)
+            layout.setContentsMargins(0, 14, 0, 4)
             label = QLabel(title.upper())
             label.setStyleSheet(
-                "color: #00E5FF; font-size: 11px; font-weight: 800; letter-spacing: 1px;"
+                "color: #6E6E7D; font-size: 10px; font-weight: 700; letter-spacing: 1.2px;"
             )
             line = QFrame()
             line.setFrameShape(QFrame.HLine)
             line.setStyleSheet(
-                "background: rgba(0, 229, 255, 0.15); height: 1px; border: none;"
+                "background: #1F1F27; height: 1px; border: none;"
             )
             layout.addWidget(label)
             layout.addWidget(line)
             layout.setStretch(1, 1)
             return container
 
+        def add_setting_row(card_layout, toggle, tooltip_text, add_divider=True):
+            row = QHBoxLayout()
+            row.setContentsMargins(0, 2, 0, 2)
+            row.setSpacing(10)
+            row.addWidget(toggle, stretch=1)
+            row.addWidget(AnimatedInfoIcon(tooltip_text))
+            card_layout.addLayout(row)
+            if add_divider:
+                sep = QFrame()
+                sep.setFixedHeight(1)
+                sep.setStyleSheet("background-color: #1D1D25;")
+                card_layout.addWidget(sep)
+
         # --- Section: Behavior ---
         gen_content_layout.addWidget(create_section_header("Application Behavior"))
-        behavior_card = QFrame()
-        behavior_card.setStyleSheet(
-            "QFrame { background: rgba(255, 255, 255, 0.03); border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.05); }"
-        )
+        behavior_card = SurfaceCard(radius=12.0)
+        behavior_card.setObjectName("SettingsCard")
         behavior_layout = QVBoxLayout(behavior_card)
+        behavior_layout.setContentsMargins(16, 10, 16, 10)
+        behavior_layout.setSpacing(6)
 
-        min_tray_row = QHBoxLayout()
-        min_tray_row.setContentsMargins(0, 0, 0, 0)
-        self.minimize_to_tray_cb = QCheckBox("Minimize to Tray")
-        self.minimize_to_tray_cb.setStyleSheet(toggle_css)
+        self.minimize_to_tray_cb = SmoothToggle("Minimize to Tray")
         self.minimize_to_tray_cb.toggled.connect(self.save_settings)
-        min_tray_row.addWidget(self.minimize_to_tray_cb)
-        min_tray_row.addWidget(AnimatedInfoIcon("Keeps the app running in the background system tray\nwhen you close the main window."))
-        min_tray_row.addStretch()
-        behavior_layout.addLayout(min_tray_row)
+        add_setting_row(
+            behavior_layout,
+            self.minimize_to_tray_cb,
+            "Keeps the app running in the background system tray\nwhen you close the main window.",
+        )
 
-        launch_row = QHBoxLayout()
-        launch_row.setContentsMargins(0, 0, 0, 0)
-        self.launch_on_start_cb = QCheckBox("Launch on Windows Startup")
-        self.launch_on_start_cb.setStyleSheet(toggle_css)
+        self.launch_on_start_cb = SmoothToggle("Launch on Windows Startup")
         self.launch_on_start_cb.toggled.connect(self.save_settings)
-        launch_row.addWidget(self.launch_on_start_cb)
-        launch_row.addWidget(AnimatedInfoIcon("Automatically starts the RGB toolkit silently\nwhen you log into Windows."))
-        launch_row.addStretch()
-        behavior_layout.addLayout(launch_row)
+        add_setting_row(
+            behavior_layout,
+            self.launch_on_start_cb,
+            "Automatically starts the RGB toolkit silently\nwhen you log into Windows.",
+        )
 
-        start_min_row = QHBoxLayout()
-        start_min_row.setContentsMargins(0, 0, 0, 0)
-        self.start_minimized_cb = QCheckBox("Start Minimized (System Tray)")
-        self.start_minimized_cb.setStyleSheet(toggle_css)
+        self.start_minimized_cb = SmoothToggle("Start Minimized (System Tray)")
         self.start_minimized_cb.toggled.connect(self.on_start_minimized_toggled)
-        start_min_row.addWidget(self.start_minimized_cb)
-        start_min_row.addWidget(AnimatedInfoIcon("Launches the application silently into the system tray\nwithout showing the main window."))
-        start_min_row.addStretch()
-        behavior_layout.addLayout(start_min_row)
+        add_setting_row(
+            behavior_layout,
+            self.start_minimized_cb,
+            "Launches the application silently into the system tray\nwithout showing the main window.",
+        )
 
-        boot_gif_row = QHBoxLayout()
-        boot_gif_row.setContentsMargins(0, 0, 0, 0)
-        self.boot_gif_cb = QCheckBox("Show Splash Screen on Boot")
-        self.boot_gif_cb.setStyleSheet(toggle_css)
+        self.boot_gif_cb = SmoothToggle("Show Splash Screen on Boot")
         self.boot_gif_cb.toggled.connect(self.on_boot_gif_toggled)
-        boot_gif_row.addWidget(self.boot_gif_cb)
-        boot_gif_row.addWidget(AnimatedInfoIcon("Plays the boot GIF animation when launching the app."))
-        boot_gif_row.addStretch()
-        behavior_layout.addLayout(boot_gif_row)
+        add_setting_row(
+            behavior_layout,
+            self.boot_gif_cb,
+            "Plays the boot GIF animation when launching the app.",
+        )
 
-        auto_update_row = QHBoxLayout()
-        auto_update_row.setContentsMargins(0, 0, 0, 0)
-        self.auto_update_cb = QCheckBox("Auto-Update (Silent)")
-        self.auto_update_cb.setStyleSheet(toggle_css)
+        self.auto_update_cb = SmoothToggle("Auto-Update (Silent)")
         self.auto_update_cb.toggled.connect(self.save_settings)
-        auto_update_row.addWidget(self.auto_update_cb)
-        auto_update_row.addWidget(AnimatedInfoIcon("When enabled, the app will automatically download and apply\nnew updates on startup without prompting you."))
-        auto_update_row.addStretch()
-        behavior_layout.addLayout(auto_update_row)
+        add_setting_row(
+            behavior_layout,
+            self.auto_update_cb,
+            "When enabled, the app will automatically download and apply\nnew updates on startup without prompting you.",
+            add_divider=False,
+        )
 
         gen_content_layout.addWidget(behavior_card)
 
-        # --- Section: Telemetry ---
-        gen_content_layout.addWidget(create_section_header("Telemetry"))
-        telemetry_card = QFrame()
-        telemetry_card.setStyleSheet(
-            "QFrame { background: rgba(255, 255, 255, 0.03); border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.05); }"
-        )
-        telemetry_layout = QVBoxLayout(telemetry_card)
-
-        telemetry_row = QHBoxLayout()
-        telemetry_row.setContentsMargins(0, 0, 0, 0)
-        
-        self.telemetry_cb = QCheckBox("Enable Telemetry")
-        self.telemetry_cb.setStyleSheet(toggle_css)
-        self.telemetry_cb.toggled.connect(self.save_settings)
-        telemetry_row.addWidget(self.telemetry_cb)
-        
-        telemetry_row.addWidget(AnimatedInfoIcon("When enabled, the app periodically sends an anonymous ping\ncontaining your device model to the dashboard\nto display the total active user count."))
-        telemetry_row.addStretch()
-        
-        telemetry_layout.addLayout(telemetry_row)
-
-        model_row = QHBoxLayout()
-        model_row.setContentsMargins(2, 6, 2, 2)
-        model_title = QLabel("Device Model:")
-        model_title.setStyleSheet("color: #888888; font-size: 12px; font-weight: 500;")
-        model_val = QLabel(self.laptop_model)
-        model_val.setStyleSheet("color: #00E5FF; font-size: 12px; font-weight: 700; background: rgba(0, 229, 255, 0.08); border-radius: 4px; padding: 2px 8px; border: 1px solid rgba(0, 229, 255, 0.2);")
-        model_row.addWidget(model_title)
-        model_row.addWidget(model_val)
-        model_row.addStretch()
-        telemetry_layout.addLayout(model_row)
-
-        gen_content_layout.addWidget(telemetry_card)
-
         # --- Section: Power ---
         gen_content_layout.addWidget(create_section_header("Power Management"))
-        power_card = QFrame()
-        power_card.setStyleSheet(
-            "QFrame { background: rgba(255, 255, 255, 0.03); border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.05); }"
-        )
+        power_card = SurfaceCard(radius=12.0)
+        power_card.setObjectName("SettingsCard")
         power_layout = QVBoxLayout(power_card)
+        power_layout.setContentsMargins(16, 10, 16, 10)
+        power_layout.setSpacing(6)
 
-        unplugged_row = QHBoxLayout()
-        unplugged_row.setContentsMargins(0, 0, 0, 0)
-        self.turn_off_unplugged_cb = QCheckBox("Eco Mode: Turn off when unplugged")
-        self.turn_off_unplugged_cb.setStyleSheet(toggle_css)
+        self.turn_off_unplugged_cb = SmoothToggle("Eco Mode: Turn off when unplugged")
         self.turn_off_unplugged_cb.toggled.connect(self.on_power_policy_setting_changed)
-        unplugged_row.addWidget(self.turn_off_unplugged_cb)
-        unplugged_row.addWidget(AnimatedInfoIcon("Automatically turns off all RGB lighting to save power\nwhen the laptop charger is disconnected."))
-        unplugged_row.addStretch()
-        power_layout.addLayout(unplugged_row)
+        add_setting_row(
+            power_layout,
+            self.turn_off_unplugged_cb,
+            "Automatically turns off all RGB lighting to save power\nwhen the laptop charger is disconnected.",
+        )
 
-        saver_row = QHBoxLayout()
-        saver_row.setContentsMargins(0, 0, 0, 0)
-        self.turn_off_battery_saver_cb = QCheckBox("Eco Mode: Turn off on Battery Saver")
-        self.turn_off_battery_saver_cb.setStyleSheet(toggle_css)
+        self.turn_off_battery_saver_cb = SmoothToggle("Eco Mode: Turn off on Battery Saver")
         self.turn_off_battery_saver_cb.toggled.connect(self.on_power_policy_setting_changed)
-        saver_row.addWidget(self.turn_off_battery_saver_cb)
-        saver_row.addWidget(AnimatedInfoIcon("Turns off RGB lighting when Windows\nenters Battery Saver mode."))
-        saver_row.addStretch()
-        power_layout.addLayout(saver_row)
+        add_setting_row(
+            power_layout,
+            self.turn_off_battery_saver_cb,
+            "Turns off RGB lighting when Windows\nenters Battery Saver mode.",
+        )
 
-        theater_row = QHBoxLayout()
-        theater_row.setContentsMargins(0, 0, 0, 0)
-        self.theater_mode_cb = QCheckBox("Cinema Mode: Auto-dim in Fullscreen Video")
-        self.theater_mode_cb.setStyleSheet(toggle_css)
+        self.theater_mode_cb = SmoothToggle("Cinema Mode: Auto-dim in Fullscreen Video")
         self.theater_mode_cb.toggled.connect(self.on_theater_mode_setting_changed)
-        theater_row.addWidget(self.theater_mode_cb)
-        theater_row.addWidget(AnimatedInfoIcon("Smoothly fades keyboard lighting away over 2.5s when watching\nfullscreen video (browsers, Netflix, VLC - except Ambient mode).\nInstantly wakes up on mouse movement or keypress."))
-        theater_row.addStretch()
-        power_layout.addLayout(theater_row)
+        add_setting_row(
+            power_layout,
+            self.theater_mode_cb,
+            "Smoothly fades keyboard lighting away over 2.5s when watching\nfullscreen video (browsers, Netflix, VLC - except Ambient mode).\nInstantly wakes up on mouse movement or keypress.",
+        )
 
-        display_off_row = QHBoxLayout()
-        display_off_row.setContentsMargins(0, 0, 0, 0)
-        self.display_off_sync_cb = QCheckBox("Display Sync: Turn off LEDs with display")
-        self.display_off_sync_cb.setStyleSheet(toggle_css)
+        self.display_off_sync_cb = SmoothToggle("Display Sync: Turn off LEDs with display")
         self.display_off_sync_cb.toggled.connect(self.on_display_off_sync_changed)
-        display_off_row.addWidget(self.display_off_sync_cb)
-        display_off_row.addWidget(AnimatedInfoIcon("Turns off keyboard lighting when your display turns off,\nand restores it when the display wakes up."))
-        display_off_row.addStretch()
-        power_layout.addLayout(display_off_row)
+        add_setting_row(
+            power_layout,
+            self.display_off_sync_cb,
+            "Turns off keyboard lighting when your display turns off,\nand restores it when the display wakes up.",
+            add_divider=False,
+        )
 
         gen_content_layout.addWidget(power_card)
 
         # --- Section: Startup ---
         gen_content_layout.addWidget(create_section_header("Startup Configuration"))
-        startup_box = QFrame()
-        startup_box.setStyleSheet(
-            "QFrame { background: rgba(255, 255, 255, 0.03); border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.05); }"
-        )
+        startup_box = SurfaceCard(radius=12.0)
+        startup_box.setObjectName("SettingsCard")
         startup_layout = QVBoxLayout(startup_box)
+        startup_layout.setContentsMargins(16, 12, 16, 12)
+        startup_layout.setSpacing(8)
         startup_layout.addWidget(
             QLabel(
                 "Default Startup Preset:",
-                styleSheet="color: #AAAAAA; font-size: 12px; font-weight: 500;",
+                styleSheet="color: #9494A3; font-size: 12px; font-weight: 500;",
             )
         )
         self.startup_preset_combo = QComboBox()
         self.startup_preset_combo.setFixedHeight(32)
-        self.startup_preset_combo.setStyleSheet(
-            "\n            QComboBox { background-color: #1A1A1E; color: white; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 6px; padding: 4px 10px; font-family: 'Segoe UI Variable'; }\n            QComboBox::drop-down { border: none; }\n        "
-        )
+        self.startup_preset_combo.setStyleSheet(COMBO_QSS)
         self.startup_preset_combo.currentTextChanged.connect(self.save_settings)
         startup_layout.addWidget(self.startup_preset_combo)
         gen_content_layout.addWidget(startup_box)
@@ -887,27 +740,23 @@ class RGBControllerApp(QMainWindow):
         maintenance_grid = QGridLayout()
         maintenance_grid.setSpacing(10)
 
-        self.btn_view_logs = GlowButton("View Logs")
-        self.btn_view_logs.setFixedHeight(35)
-        self.btn_view_logs.setStyleSheet(
-            "QPushButton { background-color: rgba(0, 229, 255, 0.06); color: #00E5FF; border: 1px solid rgba(0, 229, 255, 0.2); border-radius: 6px; font-weight: 600; } QPushButton:hover { background-color: rgba(0, 229, 255, 0.12); }"
-        )
+        self.btn_view_logs = QPushButton("View Logs")
+        self.btn_view_logs.setCursor(Qt.PointingHandCursor)
+        self.btn_view_logs.setFixedHeight(36)
+        self.btn_view_logs.setStyleSheet(ACCENT_BUTTON_QSS)
         self.btn_view_logs.clicked.connect(self.show_logs)
         maintenance_grid.addWidget(self.btn_view_logs, 0, 0)
 
-        self.btn_clear_update_cache = GlowButton("Update Cache")
-        self.btn_clear_update_cache.setFixedHeight(35)
-        self.btn_clear_update_cache.setStyleSheet(
-            "QPushButton { background-color: rgba(255, 255, 255, 0.03); color: #AAAAAA; border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; } QPushButton:hover { background-color: rgba(255, 255, 255, 0.08); }"
-        )
+        self.btn_clear_update_cache = QPushButton("Update Cache")
+        self.btn_clear_update_cache.setCursor(Qt.PointingHandCursor)
+        self.btn_clear_update_cache.setFixedHeight(36)
         self.btn_clear_update_cache.clicked.connect(self.clear_update_cache)
         maintenance_grid.addWidget(self.btn_clear_update_cache, 0, 1)
 
-        self.btn_clear_cache = GlowButton("Reset Application")
+        self.btn_clear_cache = QPushButton("Reset Application")
+        self.btn_clear_cache.setCursor(Qt.PointingHandCursor)
         self.btn_clear_cache.setFixedHeight(40)
-        self.btn_clear_cache.setStyleSheet(
-            "QPushButton { background-color: rgba(255, 85, 85, 0.1); color: #FF5555; border: 1px solid rgba(255, 85, 85, 0.3); border-radius: 6px; font-size: 13px; font-weight: bold; } QPushButton:hover { background-color: #FF5555; color: white; }"
-        )
+        self.btn_clear_cache.setStyleSheet(DANGER_BUTTON_QSS)
         self.btn_clear_cache.clicked.connect(self.clear_cache)
         maintenance_grid.addWidget(self.btn_clear_cache, 1, 0, 1, 2)
 
@@ -916,7 +765,7 @@ class RGBControllerApp(QMainWindow):
         version_label = QLabel(f"Version: {CURRENT_VERSION}  •  Model: {self.laptop_model}")
         version_label.setAlignment(Qt.AlignCenter)
         version_label.setStyleSheet(
-            'color: #444444; margin-top: 20px; font-size: 10px; font-weight: bold; font-family: "Segoe UI Variable";'
+            'color: #5A5A66; margin-top: 20px; font-size: 10px; font-weight: bold; font-family: "Nohemi", "Segoe UI Variable", sans-serif;'
         )
         gen_content_layout.addWidget(version_label)
 
@@ -939,40 +788,39 @@ class RGBControllerApp(QMainWindow):
 
         hotkeys_content = QWidget()
         hotkeys_layout = QVBoxLayout(hotkeys_content)
-        hotkeys_layout.setContentsMargins(10, 10, 10, 10)
+        hotkeys_layout.setContentsMargins(14, 14, 14, 14)
         hotkeys_layout.setSpacing(10)
 
         self.hotkeys_filter_input = QLineEdit()
         self.hotkeys_filter_input.setPlaceholderText("Search hotkeys...")
         self.hotkeys_filter_input.setClearButtonEnabled(True)
-        self.hotkeys_filter_input.setFixedHeight(32)
-        self.hotkeys_filter_input.setStyleSheet(
-            "QLineEdit { background: #1A1A1E; color: #E2E2E2; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 4px 10px; }"
-        )
-        self.hotkeys_filter_input.textChanged.connect(self.apply_hotkeys_filter)
+        self.hotkeys_filter_input.setFixedHeight(34)
         hotkeys_layout.addWidget(self.hotkeys_filter_input)
+        self.hotkeys_filter_input.textChanged.connect(self.apply_hotkeys_filter)
 
         self.hotkeys_list = QListWidget()
         self.hotkeys_list.setMinimumHeight(130)
         self.hotkeys_list.setMaximumHeight(300)
-        self.hotkeys_list.setSpacing(2)
+        self.hotkeys_list.setSpacing(3)
         self.hotkeys_list.setStyleSheet("""
             QListWidget {
-                background: rgba(0, 0, 0, 0.25);
-                border: 1px solid rgba(255, 255, 255, 0.08);
-                border-radius: 8px;
+                background: #131318;
+                border: 1px solid #22222B;
+                border-radius: 10px;
+                padding: 5px;
+                outline: none;
             }
             QListWidget::item {
-                background: rgba(255, 255, 255, 0.03);
-                border-radius: 4px;
-                padding: 10px;
-                color: #FFFFFF;
-                margin: 2px 5px;
+                background: #18181F;
+                border-radius: 7px;
+                padding: 9px 12px;
+                color: #F4F4F6;
+                margin: 2px 4px;
             }
             QListWidget::item:selected {
-                background: rgba(0, 229, 255, 0.15);
+                background: #13252C;
                 color: #00E5FF;
-                border: 1px solid rgba(0, 229, 255, 0.3);
+                border: 1px solid #1C5A66;
             }
         """)
         self.hotkeys_list.itemDoubleClicked.connect(self.on_hotkey_item_activated)
@@ -988,28 +836,24 @@ class RGBControllerApp(QMainWindow):
         hotkey_btns_row = QHBoxLayout()
         hotkey_btns_row.setSpacing(10)
 
-        self.btn_add_hotkey = GlowButton(" Add Hotkey")
+        self.btn_add_hotkey = QPushButton(" Add Hotkey")
+        self.btn_add_hotkey.setCursor(Qt.PointingHandCursor)
         self.btn_add_hotkey.setIcon(QIcon(plus_icon_path))
         self.btn_add_hotkey.setFixedHeight(35)
         self.btn_add_hotkey.clicked.connect(self.add_hotkey)
-        self.btn_add_hotkey.setStyleSheet(
-            "QPushButton { background-color: rgba(0, 229, 255, 0.1); color: #00E5FF; border: 1px solid rgba(0, 229, 255, 0.3); border-radius: 6px; font-weight: bold; }"
-        )
+        self.btn_add_hotkey.setStyleSheet(ACCENT_BUTTON_QSS)
 
-        self.btn_remove_hotkey = GlowButton(" Remove Selected")
+        self.btn_remove_hotkey = QPushButton(" Remove Selected")
+        self.btn_remove_hotkey.setCursor(Qt.PointingHandCursor)
         self.btn_remove_hotkey.setIcon(QIcon(minus_icon_path))
         self.btn_remove_hotkey.setFixedHeight(35)
         self.btn_remove_hotkey.clicked.connect(self.remove_hotkey)
-        self.btn_remove_hotkey.setStyleSheet(
-            "QPushButton { background-color: rgba(255, 255, 255, 0.04); color: #AAAAAA; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 6px; }"
-        )
 
-        self.btn_clear_hotkeys = GlowButton(" Clear All")
+        self.btn_clear_hotkeys = QPushButton(" Clear All")
+        self.btn_clear_hotkeys.setCursor(Qt.PointingHandCursor)
         self.btn_clear_hotkeys.setFixedHeight(35)
         self.btn_clear_hotkeys.clicked.connect(self.clear_all_hotkeys)
-        self.btn_clear_hotkeys.setStyleSheet(
-            "QPushButton { background-color: rgba(255, 85, 85, 0.08); color: #FF7777; border: 1px solid rgba(255, 85, 85, 0.25); border-radius: 6px; } QPushButton:hover { background-color: rgba(255, 85, 85, 0.16); color: #FFAAAA; }"
-        )
+        self.btn_clear_hotkeys.setStyleSheet(DANGER_BUTTON_QSS)
 
         hotkey_btns_row.addWidget(self.btn_add_hotkey)
         hotkey_btns_row.addWidget(self.btn_remove_hotkey)
@@ -1019,19 +863,15 @@ class RGBControllerApp(QMainWindow):
         hotkey_io_row = QHBoxLayout()
         hotkey_io_row.setSpacing(10)
 
-        self.btn_export_hotkeys = GlowButton("Export Hotkeys")
+        self.btn_export_hotkeys = QPushButton("Export Hotkeys")
+        self.btn_export_hotkeys.setCursor(Qt.PointingHandCursor)
         self.btn_export_hotkeys.setFixedHeight(32)
         self.btn_export_hotkeys.clicked.connect(self.export_hotkeys)
-        self.btn_export_hotkeys.setStyleSheet(
-            "QPushButton { background-color: rgba(255, 255, 255, 0.04); color: #AAAAAA; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 6px; } QPushButton:hover { background-color: rgba(255, 255, 255, 0.08); color: #E2E2E2; }"
-        )
 
-        self.btn_import_hotkeys = GlowButton("Import Hotkeys")
+        self.btn_import_hotkeys = QPushButton("Import Hotkeys")
+        self.btn_import_hotkeys.setCursor(Qt.PointingHandCursor)
         self.btn_import_hotkeys.setFixedHeight(32)
         self.btn_import_hotkeys.clicked.connect(self.import_hotkeys)
-        self.btn_import_hotkeys.setStyleSheet(
-            "QPushButton { background-color: rgba(255, 255, 255, 0.04); color: #AAAAAA; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 6px; } QPushButton:hover { background-color: rgba(255, 255, 255, 0.08); color: #E2E2E2; }"
-        )
 
         hotkey_io_row.addWidget(self.btn_export_hotkeys)
         hotkey_io_row.addWidget(self.btn_import_hotkeys)
@@ -1042,14 +882,14 @@ class RGBControllerApp(QMainWindow):
             hotkeys_layout.addWidget(
                 QLabel(
                     "⚠️ 'pynput' not installed. Hotkeys will not work globally.",
-                    styleSheet="color: #FF5555; font-size: 12px; margin-top: 10px;",
+                    styleSheet="color: #F87171; font-size: 12px; margin-top: 10px;",
                 )
             )
         else:
             hotkeys_layout.addWidget(
                 QLabel(
                     "ⓘ Hotkeys work globally, even when minimized.",
-                    styleSheet="color: #AAAAAA; font-size: 11px; margin-top: 10px;",
+                    styleSheet="color: #9494A3; font-size: 11px; margin-top: 10px;",
                 )
             )
 
@@ -1061,45 +901,6 @@ class RGBControllerApp(QMainWindow):
         self.settings_tabs.addTab(hotkeys_tab, "Hotkeys")
         settings_layout.addWidget(self.settings_tabs)
         self.stack.addWidget(self.settings_view)
-
-        # --- Pomodoro Fullscreen View ---
-        QApplication.processEvents()
-        self.pomo_fullscreen_view = QWidget()
-        self.pomo_fullscreen_view.setStyleSheet("background-color: black;")
-        pomo_fs_layout = QVBoxLayout(self.pomo_fullscreen_view)
-        pomo_fs_layout.setAlignment(Qt.AlignCenter)
-
-        self.pomo_fs_label = QLabel("00:00:00")
-        self.pomo_fs_label.setStyleSheet(
-            "color: white; font-size: 150px; font-weight: bold; font-family: 'Segoe UI Variable';"
-        )
-        self.pomo_fs_label.setAlignment(Qt.AlignCenter)
-
-        self.btn_pomo_fs_stop = GlowButton("Stop Timer")
-        self.btn_pomo_fs_stop.setCursor(Qt.PointingHandCursor)
-        self.btn_pomo_fs_stop.setFixedSize(250, 60)
-        self.btn_pomo_fs_stop.setStyleSheet("""
-            QPushButton {
-                background-color: rgba(255, 85, 85, 0.1);
-                color: #FF5555;
-                border: 2px solid rgba(255, 85, 85, 0.3);
-                border-radius: 12px;
-                font-size: 24px;
-                font-weight: bold;
-            }
-            QPushButton:hover {
-                background-color: rgba(255, 85, 85, 0.2);
-            }
-        """)
-        self.btn_pomo_fs_stop.clicked.connect(self.stop_pomodoro)
-
-        pomo_fs_layout.addStretch()
-        pomo_fs_layout.addWidget(self.pomo_fs_label, alignment=Qt.AlignCenter)
-        pomo_fs_layout.addSpacing(40)
-        pomo_fs_layout.addWidget(self.btn_pomo_fs_stop, alignment=Qt.AlignCenter)
-        pomo_fs_layout.addStretch()
-
-        self.stack.addWidget(self.pomo_fullscreen_view)
 
         self.tray_icon = QSystemTrayIcon(self)
         self.tray_icon.setIcon(QIcon(self.icon_path))
@@ -1113,435 +914,332 @@ class RGBControllerApp(QMainWindow):
         self.tray_icon.setContextMenu(tray_menu)
         self.tray_icon.activated.connect(self.on_tray_activated)
         self.tray_icon.show()
-        title_container = QWidget()
-        title_layout = QHBoxLayout(title_container)
-        title_layout.setContentsMargins(0, 0, 0, 0)
-        title_layout.setSpacing(6)
-        title_layout.addStretch()
+        from core.config import SOFTWARE_MODES, HARDWARE_MODES, DEFAULT_CONTROL_SETTINGS, DEFAULT_MODE_SETTINGS
+        self.SOFTWARE_MODES = list(SOFTWARE_MODES)
+        self.HARDWARE_MODES = HARDWARE_MODES
+        self.default_control_settings = dict(DEFAULT_CONTROL_SETTINGS)
+        self.DEFAULT_MODE_SETTINGS = DEFAULT_MODE_SETTINGS
+        self.mode_settings = self.build_default_mode_settings()
+        self.wave_direction = "right"
+        self.smooth_wave_direction = "right"
+        self.zone_colors = [
+            [255, 255, 255],
+            [255, 255, 255],
+            [255, 255, 255],
+            [255, 255, 255],
+        ]
+        self.color_buttons = []
+        self.global_color = [255, 255, 255]
+        self.presets = {}
 
-        logo_label = QLabel()
-        logo_pixmap = QIcon(self.icon_path).pixmap(32, 32)
-        logo_label.setPixmap(logo_pixmap)
-        title_layout.addWidget(logo_label)
+        # --- Left Sidebar (Modes + Presets) ---
+        self.sidebar_panel = QWidget()
+        self.sidebar_panel.setObjectName("SidebarPanel")
+        self.sidebar_panel.setFixedWidth(238)
+        self.sidebar_panel.setStyleSheet("QWidget#SidebarPanel { background: transparent; border: none; }")
+        self.main_container.set_sidebar_widget(self.sidebar_panel)
+        sidebar_layout = QVBoxLayout(self.sidebar_panel)
+        sidebar_layout.setContentsMargins(12, 14, 12, 14)
+        sidebar_layout.setSpacing(10)
 
-        title_label = QLabel("4 ZONE RGB TOOLKIT")
-        title_font = QFont("Segoe UI Variable", 24, QFont.Bold)
-        title_label.setFont(title_font)
-        title_label.setStyleSheet(
-            "color: #00E5FF; margin-bottom: 2px; letter-spacing: 2px;"
-        )
-        title_layout.addWidget(title_label)
-        
-        title_layout.addStretch()
-        main_layout.addWidget(title_container)
-        subtitle = QLabel("Hardware & Software RGB Customization")
-        subtitle.setAlignment(Qt.AlignCenter)
-        subtitle.setStyleSheet(
-            "color: #666666; margin-bottom: 12px; font-size: 12px; font-weight: 500; font-family: 'Segoe UI Variable', sans-serif;"
-        )
-        main_layout.addWidget(subtitle)
-        split_layout = QHBoxLayout()
-        split_layout.setSpacing(15)
-        left_layout = QVBoxLayout()
-        left_layout.setSpacing(5)
-        # Lift the Main Controls section up by an additional 25px total.
-        left_layout.insertSpacing(0, -25)
-        right_panel = QWidget()
-        right_panel.setMaximumWidth(340)
-        right_layout = QVBoxLayout(right_panel)
-        right_layout.setContentsMargins(0, 0, 0, 0)
-        right_layout.setSpacing(15)
-        split_layout.addLayout(left_layout, stretch=3)
-        split_layout.addWidget(right_panel, stretch=1)
-        main_layout.addLayout(split_layout)
-        controls_title = QLabel("Main Controls")
-        controls_title.setStyleSheet(
-            'color: #00E5FF; font-weight: bold; font-family: "Segoe UI Variable", "Segoe UI", sans-serif; font-size: 16px; margin-left: 12px; margin-top: -2px;'
-        )
-        left_layout.addWidget(controls_title)
+        modes_eyebrow = QLabel("LIGHTING MODES")
+        modes_eyebrow.setProperty("class", "SectionEyebrow")
+        sidebar_layout.addWidget(modes_eyebrow)
 
-        controls_group = QFrame()
-        controls_group.setObjectName("MainControlsFrame")
-        controls_group.setStyleSheet(
-            "QFrame#MainControlsFrame { border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 10px; background-color: rgba(255, 255, 255, 0.02); }"
+        # Full-width segmented category filter bar
+        filter_bar = SurfaceCard(radius=8.0, bg_color="#131318", border_color="#22222B")
+        filter_row = QHBoxLayout(filter_bar)
+        filter_row.setContentsMargins(3, 3, 3, 3)
+        filter_row.setSpacing(2)
+        self._mode_filter = "all"
+        self._mode_filter_buttons = {}
+        for cat_key, cat_label in (("all", "All"), ("hardware", "HW"), ("software", "FX"), ("custom", "Custom")):
+            fbtn = QPushButton(cat_label)
+            fbtn.setCheckable(True)
+            fbtn.setChecked(cat_key == "all")
+            fbtn.setFixedHeight(24)
+            fbtn.setCursor(Qt.PointingHandCursor)
+            fbtn.setStyleSheet(
+                "QPushButton { background: transparent; color: #7C7C8C; border: none; "
+                "border-radius: 6px; padding: 0 6px; font-size: 11px; font-weight: 600; }"
+                "QPushButton:hover { color: #F4F4F6; background: #1A1A21; }"
+                "QPushButton:checked { background: #13252C; color: #00E5FF; }"
+            )
+            fbtn.clicked.connect(lambda _=False, k=cat_key: self.set_mode_filter(k))
+            self._mode_filter_buttons[cat_key] = fbtn
+            filter_row.addWidget(fbtn, stretch=1)
+        sidebar_layout.addWidget(filter_bar)
+
+        self.mode_list = QListWidget()
+        self.mode_list.setObjectName("ModeList")
+        self.mode_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.mode_list.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.mode_list.verticalScrollBar().setSingleStep(15)
+        self.mode_list.setSpacing(1)
+        self.mode_list.addItems(self.HARDWARE_MODES + self.SOFTWARE_MODES)
+        self.mode_list.setCurrentRow(0)
+        self.mode_list.currentTextChanged.connect(self.on_mode_changed)
+        sidebar_layout.addWidget(self.mode_list, stretch=1)
+
+        sidebar_sep = QFrame()
+        sidebar_sep.setFixedHeight(1)
+        sidebar_sep.setStyleSheet("background-color: #1D1D25;")
+        sidebar_layout.addWidget(sidebar_sep)
+
+        # Compact Presets card at bottom of sidebar
+        preset_group = SurfaceCard(radius=12.0)
+        self.preset_group = preset_group
+        preset_card_layout = QVBoxLayout(preset_group)
+        preset_card_layout.setContentsMargins(10, 10, 10, 10)
+        preset_card_layout.setSpacing(8)
+
+        preset_hdr = QHBoxLayout()
+        preset_hdr.setContentsMargins(0, 0, 0, 0)
+        preset_eyebrow = QLabel("PRESETS")
+        preset_eyebrow.setProperty("class", "SectionEyebrow")
+        preset_hdr.addWidget(preset_eyebrow)
+        preset_hdr.addStretch()
+        preset_card_layout.addLayout(preset_hdr)
+
+        preset_row = QHBoxLayout()
+        preset_row.setContentsMargins(0, 0, 0, 0)
+        preset_row.setSpacing(6)
+
+        self.preset_combo = QComboBox()
+        self.preset_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.preset_combo.setFixedHeight(30)
+        self.preset_combo.setStyleSheet(COMBO_QSS)
+        self.preset_combo.activated.connect(self.apply_preset_from_ui)
+
+        self.btn_save_preset = QPushButton("+")
+        self.btn_save_preset.setFixedSize(30, 30)
+        self.btn_save_preset.setCursor(Qt.PointingHandCursor)
+        self.btn_save_preset.setToolTip("Save current state as a new preset")
+        self.btn_save_preset.setStyleSheet(
+            "QPushButton { background: #12252C; color: #00E5FF; border: 1px solid #1C5A66; border-radius: 8px; font-size: 15px; font-weight: 700; padding: 0; }"
+            "QPushButton:hover { background: #00E5FF; color: #09090B; border-color: #00E5FF; }"
         )
-        controls_group.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
+        self.btn_save_preset.clicked.connect(self.save_new_preset)
+
+        self.btn_preset_menu = QToolButton()
+        self.btn_preset_menu.setText("⋯")
+        self.btn_preset_menu.setFixedSize(30, 30)
+        self.btn_preset_menu.setCursor(Qt.PointingHandCursor)
+        self.btn_preset_menu.setPopupMode(QToolButton.InstantPopup)
+        self.btn_preset_menu.setToolTip("Manage presets (Delete, Import, Export)")
+        self.btn_preset_menu.setStyleSheet(
+            "QToolButton { background: #18181F; color: #9494A3; border: 1px solid #282833; border-radius: 8px; font-size: 14px; font-weight: 700; padding: 0; }"
+            "QToolButton:hover { background: #23232C; color: #F4F4F6; border-color: #363645; }"
+            "QToolButton::menu-indicator { image: none; }"
+        )
+        preset_menu = QMenu(self.btn_preset_menu)
+        preset_menu.setStyleSheet(MENU_QSS)
+        act_del = preset_menu.addAction("Delete Selected Preset")
+        act_del.triggered.connect(self.delete_preset)
+        preset_menu.addSeparator()
+        act_imp = preset_menu.addAction("Import Presets...")
+        act_imp.triggered.connect(self.import_presets)
+        act_exp = preset_menu.addAction("Export Presets...")
+        act_exp.triggered.connect(self.export_presets)
+        self.btn_preset_menu.setMenu(preset_menu)
+
+        preset_row.addWidget(self.preset_combo, stretch=1)
+        preset_row.addWidget(self.btn_save_preset)
+        preset_row.addWidget(self.btn_preset_menu)
+        preset_card_layout.addLayout(preset_row)
+        sidebar_layout.addWidget(preset_group)
+
+        main_layout.addWidget(self.sidebar_panel)
+
+        # --- Right Main Canvas ---
+        canvas_scroll = QScrollArea()
+        canvas_scroll.setWidgetResizable(True)
+        canvas_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        canvas_scroll.setFrameShape(QFrame.NoFrame)
+        canvas_scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
+
+        canvas_widget = QWidget()
+        canvas_widget.setStyleSheet("background: transparent;")
+        canvas_layout = QVBoxLayout(canvas_widget)
+        canvas_layout.setContentsMargins(20, 16, 20, 20)
+        canvas_layout.setSpacing(14)
+
+        # Card 1: Unified Interactive 4-Zone Keyboard + Live Preview
+        self.colors_group = SurfaceCard(radius=12.0)
+        self.preview_panel = self.colors_group
+        zone_card_layout = QVBoxLayout(self.colors_group)
+        zone_card_layout.setContentsMargins(16, 14, 16, 14)
+        zone_card_layout.setSpacing(10)
+
+        zone_hdr = QHBoxLayout()
+        zone_hdr.setContentsMargins(0, 0, 0, 0)
+        zone_hdr.setSpacing(10)
+
+        zone_title_col = QVBoxLayout()
+        zone_title_col.setContentsMargins(0, 0, 0, 0)
+        zone_title_col.setSpacing(2)
+
+        zone_eyebrow = QLabel("Keyboard Zones")
+        zone_eyebrow.setStyleSheet("color: #F4F4F6; font-size: 15px; font-weight: 700;")
+        zone_title_col.addWidget(zone_eyebrow)
+
+        self.zone_hint_label = QLabel("Click a zone or bar below to customize")
+        self.zone_hint_label.setStyleSheet("color: #9494A3; font-size: 12px;")
+        zone_title_col.addWidget(self.zone_hint_label)
+        zone_hdr.addLayout(zone_title_col, stretch=1)
+
+        self.btn_preview_toggle_small = QPushButton("Live Preview")
+        self.btn_preview_toggle_small.setCheckable(True)
+        self.btn_preview_toggle_small.setChecked(True)
+        self.btn_preview_toggle_small.setCursor(Qt.PointingHandCursor)
+        self.btn_preview_toggle_small.setFixedHeight(27)
+        self.btn_preview_toggle_small.setStyleSheet(PILL_BUTTON_QSS)
+        self.btn_preview_toggle_small.setToolTip("Toggle live animated RGB preview")
+        self.btn_preview_toggle_small.clicked.connect(self.set_preview_visible)
+        zone_hdr.addWidget(self.btn_preview_toggle_small, alignment=Qt.AlignVCenter)
+
+        zone_card_layout.addLayout(zone_hdr)
+
+        self.interactive_keyboard = InteractiveKeyboardWidget(self, self.colors_group)
+        self.interactive_keyboard.zone_clicked.connect(self.pick_color)
+        self.embedded_preview = self.interactive_keyboard
+        self.preview_enabled = True
+        self.preview_user_enabled = True
+        self.preview_forced_by_mode = False
+        zone_card_layout.addWidget(self.interactive_keyboard)
+
+        self.global_color_btn = AllZonesColorBar(self.global_color, self.colors_group)
+        self.global_color_btn.setToolTip("Set a unified color across all 4 keyboard zones")
+        self.global_color_btn.clicked.connect(self.pick_global_color)
+        zone_card_layout.addWidget(self.global_color_btn)
+
+        canvas_layout.addWidget(self.colors_group)
+
+        # Card 2: Active Mode & Dynamic Controls
+        controls_card = SurfaceCard(radius=12.0)
+        controls_card_layout = QVBoxLayout(controls_card)
+        controls_card_layout.setContentsMargins(18, 16, 18, 16)
+        controls_card_layout.setSpacing(12)
+
+        mode_hdr = QHBoxLayout()
+        mode_hdr.setContentsMargins(0, 0, 0, 0)
+        mode_hdr.setSpacing(10)
+
+        mode_title_col = QVBoxLayout()
+        mode_title_col.setContentsMargins(0, 0, 0, 0)
+        mode_title_col.setSpacing(2)
+
+        self.active_mode_title = QLabel("Off")
+        self.active_mode_title.setStyleSheet(
+            "color: #F4F4F6; font-size: 17px; font-weight: 700;"
+        )
+        mode_title_col.addWidget(self.active_mode_title)
+
+        self.mode_description_label = QLabel(
+            "Select an effect to see a quick description."
+        )
+        self.mode_description_label.setWordWrap(True)
+        self.mode_description_label.setStyleSheet(
+            "color: #9494A3; font-size: 12px;"
+        )
+        mode_title_col.addWidget(self.mode_description_label)
+        mode_hdr.addLayout(mode_title_col, stretch=1)
+
+        self.btn_reset_mode = QPushButton("Reset")
+        self.btn_reset_mode.setFixedHeight(28)
+        self.btn_reset_mode.setCursor(Qt.PointingHandCursor)
+        self.btn_reset_mode.setToolTip("Reset this mode's controls to defaults")
+        self.btn_reset_mode.setStyleSheet(
+            "QPushButton { background: transparent; color: #9494A3; border: 1px solid #262631; border-radius: 7px; padding: 0 12px; font-size: 11px; font-weight: 600; }"
+            "QPushButton:hover { background: #261E14; border-color: #705425; color: #FBBF24; }"
+        )
+        self.btn_reset_mode.clicked.connect(self.reset_current_mode_settings)
+        mode_hdr.addWidget(self.btn_reset_mode, alignment=Qt.AlignTop)
+
+        controls_card_layout.addLayout(mode_hdr)
+
+        hdr_divider = QFrame()
+        hdr_divider.setFixedHeight(1)
+        hdr_divider.setStyleSheet("background-color: #1F1F27;")
+        controls_card_layout.addWidget(hdr_divider)
+
         self.controls_slot = QWidget()
-        self.controls_slot.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
-        self.controls_slot.setMinimumHeight(185)
-        controls_slot_layout = QVBoxLayout(self.controls_slot)
-        controls_slot_layout.setContentsMargins(0, 0, 0, 0)
-        controls_slot_layout.setSpacing(0)
-        controls_slot_layout.addWidget(controls_group)
-        controls_slot_layout.addStretch(1)
-        controls_layout = QGridLayout(controls_group)
-        controls_layout.setHorizontalSpacing(8)
-        controls_layout.setVerticalSpacing(12)
-        controls_layout.setContentsMargins(14, 12, 14, 10)
-        controls_layout.setColumnStretch(2, 1)  # Make slider column stretch
-        controls_layout.setAlignment(Qt.AlignTop)
+        self.controls_slot.setStyleSheet("background: transparent;")
+        controls_layout = QVBoxLayout(self.controls_slot)
+        controls_layout.setContentsMargins(0, 2, 0, 0)
+        controls_layout.setSpacing(10)
 
-        def add_control_row(row, label, minus_btn, slider, plus_btn):
-            label.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
-            controls_layout.addWidget(label, row, 0, Qt.AlignVCenter | Qt.AlignLeft)
-            controls_layout.addWidget(minus_btn, row, 1, Qt.AlignVCenter)
-            controls_layout.addWidget(slider, row, 2, Qt.AlignVCenter)
-            controls_layout.addWidget(plus_btn, row, 3, Qt.AlignVCenter)
-
-        icon_css = "QPushButton { background: transparent; border: none; border-radius: 4px; } QPushButton:hover { background: rgba(255, 255, 255, 0.1); }"
-
-        # Row 0: Brightness
-        self.bright_label = QLabel("Brightness: 100%")
-        self.btn_bright_minus = QPushButton()
-        self.btn_bright_minus.setIcon(QIcon(minus_icon_path))
-        self.btn_bright_minus.setFixedSize(24, 24)
-        self.btn_bright_minus.setStyleSheet(icon_css)
-        self.btn_bright_minus.setCursor(Qt.PointingHandCursor)
-        self.btn_bright_minus.clicked.connect(
-            lambda: self.bright_slider.set_animated_value(
-                max(0, self.bright_slider.value() - 5)
-            )
+        self.off_hint_label = QLabel(
+            "Lighting is turned off. Pick any hardware, software, or custom mode from the sidebar to light up your keyboard."
         )
-        self.bright_slider = AnimatedSlider(Qt.Horizontal)
-        self.bright_slider.setRange(0, 100)
-        self.bright_slider.setValue(100)
-        self.bright_slider.setTickPosition(QSlider.TicksBelow)
-        self.bright_slider.setTickInterval(10)
+        self.off_hint_label.setWordWrap(True)
+        self.off_hint_label.setStyleSheet("color: #6E6E7D; font-size: 12px; padding: 6px 0;")
+        self.off_hint_label.hide()
+        controls_layout.addWidget(self.off_hint_label)
+
+        # Brightness
+        self.bright_row = SlimControlRow("Brightness: 100%", 0, 100, 100, 10, 5)
+        self.bright_label = self.bright_row.label
+        self.bright_slider = self.bright_row.slider
+        self.btn_bright_minus = self.bright_row.btn_minus
+        self.btn_bright_plus = self.bright_row.btn_plus
         self.bright_slider.valueChanged.connect(self.on_bright_changed)
-        self.btn_bright_plus = QPushButton()
-        self.btn_bright_plus.setIcon(QIcon(plus_icon_path))
-        self.btn_bright_plus.setFixedSize(24, 24)
-        self.btn_bright_plus.setStyleSheet(icon_css)
-        self.btn_bright_plus.setCursor(Qt.PointingHandCursor)
-        self.btn_bright_plus.clicked.connect(
-            lambda: self.bright_slider.set_animated_value(
-                min(100, self.bright_slider.value() + 5)
-            )
-        )
-        add_control_row(
-            0,
-            self.bright_label,
-            self.btn_bright_minus,
-            self.bright_slider,
-            self.btn_bright_plus,
-        )
+        controls_layout.addWidget(self.bright_row)
+        self.bright_widgets = [self.bright_row]
 
-        self.bright_widgets = [
-            self.bright_label,
-            self.btn_bright_minus,
-            self.bright_slider,
-            self.btn_bright_plus,
-        ]
-
-        # Row 1: Vibrance
-        self.vibrance_label = QLabel("Vibrance: 1.5x")
-        self.btn_vib_minus = QPushButton()
-        self.btn_vib_minus.setIcon(QIcon(minus_icon_path))
-        self.btn_vib_minus.setFixedSize(24, 24)
-        self.btn_vib_minus.setStyleSheet(icon_css)
-        self.btn_vib_minus.setCursor(Qt.PointingHandCursor)
-        self.btn_vib_minus.clicked.connect(
-            lambda: self.vibrance_slider.set_animated_value(
-                max(5, self.vibrance_slider.value() - 5)
-            )
-        )
-        self.vibrance_slider = AnimatedSlider(Qt.Horizontal)
-        self.vibrance_slider.setRange(5, 30)  # 0.5x to 3.0x max vibrance
-        self.vibrance_slider.setValue(15)
-        self.vibrance_slider.setTickPosition(QSlider.TicksBelow)
-        self.vibrance_slider.setTickInterval(5)
+        # Vibrance
+        self.vibrance_row = SlimControlRow("Vibrance: 1.8x", 5, 30, 18, 5, 2)
+        self.vibrance_label = self.vibrance_row.label
+        self.vibrance_slider = self.vibrance_row.slider
+        self.btn_vib_minus = self.vibrance_row.btn_minus
+        self.btn_vib_plus = self.vibrance_row.btn_plus
         self.vibrance_slider.valueChanged.connect(self.on_vibrance_changed)
-        self.btn_vib_plus = QPushButton()
-        self.btn_vib_plus.setIcon(QIcon(plus_icon_path))
-        self.btn_vib_plus.setFixedSize(24, 24)
-        self.btn_vib_plus.setStyleSheet(icon_css)
-        self.btn_vib_plus.setCursor(Qt.PointingHandCursor)
-        self.btn_vib_plus.clicked.connect(
-            lambda: self.vibrance_slider.set_animated_value(
-                min(30, self.vibrance_slider.value() + 5)
-            )
-        )
-        add_control_row(
-            1,
-            self.vibrance_label,
-            self.btn_vib_minus,
-            self.vibrance_slider,
-            self.btn_vib_plus,
-        )
+        controls_layout.addWidget(self.vibrance_row)
+        self.vibrance_widgets = [self.vibrance_row]
+        self.vibrance_row.hide()
 
-        self.vibrance_widgets = [
-            self.vibrance_label,
-            self.btn_vib_minus,
-            self.vibrance_slider,
-            self.btn_vib_plus,
-        ]
-        for w in self.vibrance_widgets:
-            w.hide()
-
-        # Pomodoro Timer UI
-        self.pomo_widget = QWidget()
-        pomo_layout = QVBoxLayout(self.pomo_widget)
-        pomo_layout.setContentsMargins(10, 5, 10, 5)
-
-        time_layout = QHBoxLayout()
-        spin_style = """
-            QSpinBox {
-                background-color: #1A1A1E;
-                color: white;
-                border: 1px solid rgba(255, 255, 255, 0.1);
-                border-radius: 6px;
-                padding: 5px;
-                font-size: 16px;
-                font-weight: bold;
-                min-width: 60px;
-            }
-            QSpinBox::up-button, QSpinBox::down-button {
-                width: 0px;
-            }
-        """
-
-        self.pomo_hours = QSpinBox()
-        self.pomo_hours.setRange(0, 99)
-        self.pomo_hours.setSuffix("h")
-        self.pomo_hours.setStyleSheet(spin_style)
-
-        self.pomo_minutes = QSpinBox()
-        self.pomo_minutes.setRange(0, 59)
-        self.pomo_minutes.setValue(25)
-        self.pomo_minutes.setSuffix("m")
-        self.pomo_minutes.setStyleSheet(spin_style)
-
-        self.pomo_seconds = QSpinBox()
-        self.pomo_seconds.setRange(0, 59)
-        self.pomo_seconds.setSuffix("s")
-        self.pomo_seconds.setStyleSheet(spin_style)
-
-        time_layout.addWidget(self.pomo_hours)
-        time_layout.addWidget(self.pomo_minutes)
-        time_layout.addWidget(self.pomo_seconds)
-        pomo_layout.addLayout(time_layout)
-
-        btn_pomo_layout = QHBoxLayout()
-        self.btn_pomo_start = GlowButton("Start Focus")
-        self.btn_pomo_start.setCursor(Qt.PointingHandCursor)
-        self.btn_pomo_start.setStyleSheet("""
-            QPushButton {
-                background-color: #00E5FF;
-                color: black;
-                font-weight: bold;
-            }
-            QPushButton:disabled {
-                background-color: #2A2A2E;
-                color: #555555;
-            }
-        """)
-        self.btn_pomo_start.clicked.connect(self.start_pomodoro)
-
-        self.btn_pomo_stop = QPushButton("Stop")
-        self.btn_pomo_stop.setCursor(Qt.PointingHandCursor)
-        self.btn_pomo_stop.setEnabled(False)
-        self.btn_pomo_stop.setStyleSheet("""
-            QPushButton {
-                background-color: rgba(255, 85, 85, 0.1);
-                color: #FF5555;
-                border: 1px solid rgba(255, 85, 85, 0.3);
-            }
-            QPushButton:hover {
-                background-color: rgba(255, 85, 85, 0.2);
-            }
-            QPushButton:disabled {
-                background-color: #2A2A2E;
-                color: #555555;
-                border: 1px solid transparent;
-            }
-        """)
-        self.btn_pomo_stop.clicked.connect(self.stop_pomodoro)
-
-        btn_pomo_layout.addWidget(self.btn_pomo_start)
-        btn_pomo_layout.addWidget(self.btn_pomo_stop)
-        pomo_layout.addLayout(btn_pomo_layout)
-
-        self.pomo_widget.hide()
-        controls_layout.addWidget(self.pomo_widget, 2, 0, 1, 4)
-
-        # Row 3: Speed
-        self.speed_label = QLabel("Animation Speed: 20%")
-        self.btn_speed_minus = QPushButton()
-        self.btn_speed_minus.setIcon(QIcon(minus_icon_path))
-        self.btn_speed_minus.setFixedSize(24, 24)
-        self.btn_speed_minus.setStyleSheet(icon_css)
-        self.btn_speed_minus.setCursor(Qt.PointingHandCursor)
-        self.btn_speed_minus.clicked.connect(
-            lambda: self.speed_slider.set_animated_value(
-                max(1, self.speed_slider.value() - 5)
-            )
-        )
-        self.speed_slider = AnimatedSlider(Qt.Horizontal)
-        self.speed_slider.setRange(1, 100)
-        self.speed_slider.setValue(20)
-        self.speed_slider.setTickPosition(QSlider.TicksBelow)
-        self.speed_slider.setTickInterval(10)
+        # Speed
+        self.speed_row = SlimControlRow("Animation Speed: 20%", 1, 100, 20, 10, 5)
+        self.speed_label = self.speed_row.label
+        self.speed_slider = self.speed_row.slider
+        self.btn_speed_minus = self.speed_row.btn_minus
+        self.btn_speed_plus = self.speed_row.btn_plus
         self.speed_slider.valueChanged.connect(self.on_speed_changed)
-        self.btn_speed_plus = QPushButton()
-        self.btn_speed_plus.setIcon(QIcon(plus_icon_path))
-        self.btn_speed_plus.setFixedSize(24, 24)
-        self.btn_speed_plus.setStyleSheet(icon_css)
-        self.btn_speed_plus.setCursor(Qt.PointingHandCursor)
-        self.btn_speed_plus.clicked.connect(
-            lambda: self.speed_slider.set_animated_value(
-                min(100, self.speed_slider.value() + 5)
-            )
-        )
-        add_control_row(
-            3,
-            self.speed_label,
-            self.btn_speed_minus,
-            self.speed_slider,
-            self.btn_speed_plus,
-        )
+        controls_layout.addWidget(self.speed_row)
+        self.speed_widgets = [self.speed_row]
 
-        self.speed_widgets = [
-            self.speed_label,
-            self.btn_speed_minus,
-            self.speed_slider,
-            self.btn_speed_plus,
-        ]
-
-        # Row 4: Storm Intensity (Lightning)
-        self.storm_label = QLabel("Storm Intensity: 50%")
-        self.btn_storm_minus = QPushButton()
-        self.btn_storm_minus.setIcon(QIcon(minus_icon_path))
-        self.btn_storm_minus.setFixedSize(24, 24)
-        self.btn_storm_minus.setStyleSheet(icon_css)
-        self.btn_storm_minus.setCursor(Qt.PointingHandCursor)
-        self.btn_storm_minus.clicked.connect(
-            lambda: self.storm_slider.set_animated_value(
-                max(1, self.storm_slider.value() - 5)
-            )
-        )
-        self.storm_slider = AnimatedSlider(Qt.Horizontal)
-        self.storm_slider.setRange(1, 100)
-        self.storm_slider.setValue(50)
-        self.storm_slider.setTickPosition(QSlider.TicksBelow)
-        self.storm_slider.setTickInterval(5)
+        # Storm Intensity (Lightning)
+        self.storm_row = SlimControlRow("Storm Intensity: 50%", 1, 100, 50, 5, 5)
+        self.storm_label = self.storm_row.label
+        self.storm_slider = self.storm_row.slider
+        self.btn_storm_minus = self.storm_row.btn_minus
+        self.btn_storm_plus = self.storm_row.btn_plus
         self.storm_slider.valueChanged.connect(self.on_storm_changed)
-        self.btn_storm_plus = QPushButton()
-        self.btn_storm_plus.setIcon(QIcon(plus_icon_path))
-        self.btn_storm_plus.setFixedSize(24, 24)
-        self.btn_storm_plus.setStyleSheet(icon_css)
-        self.btn_storm_plus.setCursor(Qt.PointingHandCursor)
-        self.btn_storm_plus.clicked.connect(
-            lambda: self.storm_slider.set_animated_value(
-                min(100, self.storm_slider.value() + 5)
-            )
-        )
-        add_control_row(
-            4,
-            self.storm_label,
-            self.btn_storm_minus,
-            self.storm_slider,
-            self.btn_storm_plus,
-        )
+        controls_layout.addWidget(self.storm_row)
+        self.storm_widgets = [self.storm_row]
+        self.storm_row.hide()
 
-        self.storm_widgets = [
-            self.storm_label,
-            self.btn_storm_minus,
-            self.storm_slider,
-            self.btn_storm_plus,
-        ]
-        for w in self.storm_widgets:
-            w.hide()
-
-
-        self.ambient_fps_layout = QHBoxLayout()
-        self.ambient_fps_label = QLabel("Ambient FPS: 30")
-        self.btn_ambient_fps_minus = QPushButton()
-        self.btn_ambient_fps_minus.setIcon(QIcon(minus_icon_path))
-        self.btn_ambient_fps_minus.setFixedSize(24, 24)
-        self.btn_ambient_fps_minus.setStyleSheet(icon_css)
-        self.btn_ambient_fps_minus.setCursor(Qt.PointingHandCursor)
-        self.btn_ambient_fps_minus.clicked.connect(
-            lambda: self.ambient_fps_slider.set_animated_value(
-                max(5, self.ambient_fps_slider.value() - 5)
-            )
-        )
-        self.ambient_fps_slider = AnimatedSlider(Qt.Horizontal)
-        self.ambient_fps_slider.setRange(5, 60)
-        self.ambient_fps_slider.setValue(30)
-        self.ambient_fps_slider.setTickPosition(QSlider.TicksBelow)
-        self.ambient_fps_slider.setTickInterval(5)
+        # Ambient FPS
+        self.ambient_fps_row = SlimControlRow("Ambient FPS: 25", 5, 60, 25, 5, 5)
+        self.ambient_fps_label = self.ambient_fps_row.label
+        self.ambient_fps_slider = self.ambient_fps_row.slider
+        self.btn_ambient_fps_minus = self.ambient_fps_row.btn_minus
+        self.btn_ambient_fps_plus = self.ambient_fps_row.btn_plus
         self.ambient_fps_slider.valueChanged.connect(self.on_ambient_fps_changed)
-        self.btn_ambient_fps_plus = QPushButton()
-        self.btn_ambient_fps_plus.setIcon(QIcon(plus_icon_path))
-        self.btn_ambient_fps_plus.setFixedSize(24, 24)
-        self.btn_ambient_fps_plus.setStyleSheet(icon_css)
-        self.btn_ambient_fps_plus.setCursor(Qt.PointingHandCursor)
-        self.btn_ambient_fps_plus.clicked.connect(
-            lambda: self.ambient_fps_slider.set_animated_value(
-                min(60, self.ambient_fps_slider.value() + 5)
-            )
-        )
-        add_control_row(
-            5,
-            self.ambient_fps_label,
-            self.btn_ambient_fps_minus,
-            self.ambient_fps_slider,
-            self.btn_ambient_fps_plus,
-        )
+        controls_layout.addWidget(self.ambient_fps_row)
+        self.ambient_fps_widgets = [self.ambient_fps_row]
+        self.ambient_fps_row.hide()
 
-        self.ambient_fps_widgets = [
-            self.ambient_fps_label,
-            self.btn_ambient_fps_minus,
-            self.ambient_fps_slider,
-            self.btn_ambient_fps_plus,
-        ]
-        for w in self.ambient_fps_widgets:
-            w.hide()
-
-        # Row 6: Flicker Reduction (Audio Visualizer)
-        self.flicker_label = QLabel("Flicker Reduction: 0")
-        self.btn_flicker_minus = QPushButton()
-        self.btn_flicker_minus.setIcon(QIcon(minus_icon_path))
-        self.btn_flicker_minus.setFixedSize(24, 24)
-        self.btn_flicker_minus.setStyleSheet(icon_css)
-        self.btn_flicker_minus.setCursor(Qt.PointingHandCursor)
-        self.btn_flicker_minus.clicked.connect(
-            lambda: self.flicker_slider.set_animated_value(
-                max(0, self.flicker_slider.value() - 5)
-            )
-        )
-        self.flicker_slider = AnimatedSlider(Qt.Horizontal)
-        self.flicker_slider.setRange(0, 50)
-        self.flicker_slider.setValue(0)
-        self.flicker_slider.setTickPosition(QSlider.TicksBelow)
-        self.flicker_slider.setTickInterval(5)
+        # Flicker Reduction (Audio Visualizer)
+        self.flicker_row = SlimControlRow("Flicker Reduction: 0", 0, 50, 0, 5, 5)
+        self.flicker_label = self.flicker_row.label
+        self.flicker_slider = self.flicker_row.slider
+        self.btn_flicker_minus = self.flicker_row.btn_minus
+        self.btn_flicker_plus = self.flicker_row.btn_plus
         self.flicker_slider.valueChanged.connect(self.on_flicker_changed)
-        self.btn_flicker_plus = QPushButton()
-        self.btn_flicker_plus.setIcon(QIcon(plus_icon_path))
-        self.btn_flicker_plus.setFixedSize(24, 24)
-        self.btn_flicker_plus.setStyleSheet(icon_css)
-        self.btn_flicker_plus.setCursor(Qt.PointingHandCursor)
-        self.btn_flicker_plus.clicked.connect(
-            lambda: self.flicker_slider.set_animated_value(
-                min(50, self.flicker_slider.value() + 5)
-            )
-        )
-        add_control_row(
-            6,
-            self.flicker_label,
-            self.btn_flicker_minus,
-            self.flicker_slider,
-            self.btn_flicker_plus,
-        )
-
-        self.flicker_widgets = [
-            self.flicker_label,
-            self.btn_flicker_minus,
-            self.flicker_slider,
-            self.btn_flicker_plus,
-        ]
-        for w in self.flicker_widgets:
-            w.hide()
+        controls_layout.addWidget(self.flicker_row)
+        self.flicker_widgets = [self.flicker_row]
+        self.flicker_row.hide()
 
         self.control_value_labels = [
             self.bright_label,
@@ -1551,7 +1249,6 @@ class RGBControllerApp(QMainWindow):
             self.ambient_fps_label,
             self.flicker_label,
         ]
-        self.sync_control_label_widths()
 
         # Wave direction toggle (for hardware Wave mode)
         self.wave_dir_widget = QWidget()
@@ -1560,23 +1257,16 @@ class RGBControllerApp(QMainWindow):
         wave_dir_layout.setSpacing(6)
         self.wave_dir_left_btn = QPushButton("Left")
         self.wave_dir_right_btn = QPushButton("Right")
-        btn_style = (
-            "QPushButton { padding: 6px 10px; min-width: 48px; background-color: #1A1A1E; color: #E2E2E2; border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; }"
-            "QPushButton:hover { background-color: rgba(0, 229, 255, 0.1); }"
-            "QPushButton:checked { background-color: #00E5FF; color: #0E0E12; border: 1px solid #00E5FF; font-weight: 700; }"
-        )
         for btn in (self.wave_dir_left_btn, self.wave_dir_right_btn):
             btn.setCheckable(True)
+            btn.setFixedHeight(28)
             btn.setCursor(Qt.PointingHandCursor)
-            btn.setStyleSheet(btn_style)
-        self.wave_dir_left_btn.setChecked(True)
+            btn.setStyleSheet(PILL_BUTTON_QSS)
+        self.wave_dir_right_btn.setChecked(True)
         self.wave_dir_left_btn.clicked.connect(lambda: self.set_wave_direction("left"))
-        self.wave_dir_right_btn.clicked.connect(
-            lambda: self.set_wave_direction("right")
-        )
+        self.wave_dir_right_btn.clicked.connect(lambda: self.set_wave_direction("right"))
         wave_dir_layout.addWidget(self.wave_dir_left_btn)
         wave_dir_layout.addWidget(self.wave_dir_right_btn)
-        wave_dir_layout.addStretch()
         self.wave_dir_widget.hide()
 
         # Smooth Wave direction toggle (software Smooth Wave)
@@ -1586,72 +1276,56 @@ class RGBControllerApp(QMainWindow):
         smooth_wave_dir_layout.setSpacing(6)
         self.smooth_wave_dir_left_btn = QPushButton("Left")
         self.smooth_wave_dir_right_btn = QPushButton("Right")
-        sw_btn_style = (
-            "QPushButton { padding: 6px 10px; min-width: 48px; background-color: #1A1A1E; color: #E2E2E2; border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; }"
-            "QPushButton:hover { background-color: rgba(0, 229, 255, 0.1); }"
-            "QPushButton:checked { background-color: #00E5FF; color: #0E0E12; border: 1px solid #00E5FF; font-weight: 700; }"
-        )
         for btn in (self.smooth_wave_dir_left_btn, self.smooth_wave_dir_right_btn):
             btn.setCheckable(True)
+            btn.setFixedHeight(28)
             btn.setCursor(Qt.PointingHandCursor)
-            btn.setStyleSheet(sw_btn_style)
-        self.smooth_wave_dir_left_btn.setChecked(True)
-        self.smooth_wave_dir_left_btn.clicked.connect(
-            lambda: self.set_smooth_wave_direction("left")
-        )
-        self.smooth_wave_dir_right_btn.clicked.connect(
-            lambda: self.set_smooth_wave_direction("right")
-        )
+            btn.setStyleSheet(PILL_BUTTON_QSS)
+        self.smooth_wave_dir_right_btn.setChecked(True)
+        self.smooth_wave_dir_left_btn.clicked.connect(lambda: self.set_smooth_wave_direction("left"))
+        self.smooth_wave_dir_right_btn.clicked.connect(lambda: self.set_smooth_wave_direction("right"))
         smooth_wave_dir_layout.addWidget(self.smooth_wave_dir_left_btn)
         smooth_wave_dir_layout.addWidget(self.smooth_wave_dir_right_btn)
-        smooth_wave_dir_layout.addStretch()
         self.smooth_wave_dir_widget.hide()
 
-        # Scanner rainbow toggle (placed bottom-left for Scanner mode)
+        # Mode option pills & combos
         self.scanner_rainbow_cb = QPushButton("Rainbow Sweep")
         self.scanner_rainbow_cb.setCheckable(True)
+        self.scanner_rainbow_cb.setFixedHeight(28)
         self.scanner_rainbow_cb.setCursor(Qt.PointingHandCursor)
-        self.scanner_rainbow_cb.setStyleSheet(
-            "QPushButton { padding: 6px 12px; background-color: #1A1A1E; color: #E2E2E2; border: 1px solid rgba(255,255,255,0.12); border-radius: 6px; font-weight: 700; }"
-            "QPushButton:hover { background-color: rgba(0,229,255,0.12); }"
-            "QPushButton:checked { background-color: #00E5FF; color: #0E0E12; border: 1px solid #00E5FF; }"
-        )
+        self.scanner_rainbow_cb.setStyleSheet(PILL_BUTTON_QSS)
         self.scanner_rainbow_cb.clicked.connect(self.on_scanner_rainbow_toggled)
         self.scanner_rainbow_cb.hide()
 
         self.reactive_rainbow_cb = QPushButton("Rainbow Reactive")
         self.reactive_rainbow_cb.setCheckable(True)
+        self.reactive_rainbow_cb.setFixedHeight(28)
         self.reactive_rainbow_cb.setCursor(Qt.PointingHandCursor)
-        self.reactive_rainbow_cb.setStyleSheet(
-            "QPushButton { padding: 6px 12px; background-color: #1A1A1E; color: #E2E2E2; border: 1px solid rgba(255,255,255,0.12); border-radius: 6px; font-weight: 700; }"
-            "QPushButton:hover { background-color: rgba(0,229,255,0.12); }"
-            "QPushButton:checked { background-color: #00E5FF; color: #0E0E12; border: 1px solid #00E5FF; }"
-        )
+        self.reactive_rainbow_cb.setStyleSheet(PILL_BUTTON_QSS)
         self.reactive_rainbow_cb.clicked.connect(self.on_reactive_rainbow_toggled)
         self.reactive_rainbow_cb.hide()
 
-        # Fill mode toggle (bottom-right for Smooth Wave)
         self.wave_fill_cb = QPushButton("Fill Mode")
         self.wave_fill_cb.setCheckable(True)
+        self.wave_fill_cb.setFixedHeight(28)
         self.wave_fill_cb.setCursor(Qt.PointingHandCursor)
-        self.wave_fill_cb.setStyleSheet(
-            "QPushButton { padding: 6px 12px; background-color: #1A1A1E; color: #E2E2E2; border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; font-weight: 600; }"
-            "QPushButton:hover { background-color: rgba(0,229,255,0.08); }"
-            "QPushButton:checked { background-color: #00E5FF; color: #0E0E12; border: 1px solid #00E5FF; font-weight: 700; }"
-        )
+        self.wave_fill_cb.setStyleSheet(PILL_BUTTON_QSS)
         self.wave_fill_cb.clicked.connect(self.on_wave_fill_toggled)
         self.wave_fill_cb.hide()
+
+        self.wave_fill_black_cb = CheckmarkBox("Fill with Black")
+        self.wave_fill_black_cb.setToolTip(
+            "Alternate each color wipe with a smooth fade to black (Color → Black → Color)"
+        )
+        self.wave_fill_black_cb.clicked.connect(self.on_wave_fill_black_toggled)
+        self.wave_fill_black_cb.hide()
 
         self.smooth_wave_palette_combo = QComboBox()
         self.smooth_wave_palette_combo.addItems(["RGBW", "Pastel", "Custom 4-Color"])
         self.smooth_wave_palette_combo.setCurrentText("RGBW")
-        self.smooth_wave_palette_combo.setFixedWidth(150)
+        self.smooth_wave_palette_combo.setFixedSize(145, 28)
         self.smooth_wave_palette_combo.setCursor(Qt.PointingHandCursor)
-        self.smooth_wave_palette_combo.setStyleSheet(
-            "QComboBox { background-color: #1A1A1E; color: #E2E2E2; border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; padding: 6px 8px; font-weight: 600; }"
-            "QComboBox::drop-down { border: none; width: 20px; }"
-            "QComboBox QAbstractItemView { background-color: #1A1A1E; color: #E2E2E2; selection-background-color: #00E5FF; selection-color: #0E0E12; }"
-        )
+        self.smooth_wave_palette_combo.setStyleSheet(COMBO_QSS)
         self.smooth_wave_palette_combo.currentTextChanged.connect(
             self.on_smooth_wave_palette_changed
         )
@@ -1660,254 +1334,80 @@ class RGBControllerApp(QMainWindow):
         self.reactive_style_combo = QComboBox()
         self.reactive_style_combo.addItems(["Fade", "Ripple"])
         self.reactive_style_combo.setCurrentText("Fade")
-        self.reactive_style_combo.setFixedWidth(150)
+        self.reactive_style_combo.setFixedSize(130, 28)
         self.reactive_style_combo.setCursor(Qt.PointingHandCursor)
-        self.reactive_style_combo.setStyleSheet(
-            "QComboBox { background-color: #1A1A1E; color: #E2E2E2; border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; padding: 6px 8px; font-weight: 600; }"
-            "QComboBox::drop-down { border: none; width: 20px; }"
-            "QComboBox QAbstractItemView { background-color: #1A1A1E; color: #E2E2E2; selection-background-color: #00E5FF; selection-color: #0E0E12; }"
-        )
+        self.reactive_style_combo.setStyleSheet(COMBO_QSS)
         self.reactive_style_combo.currentTextChanged.connect(
             self.on_reactive_style_changed
         )
         self.reactive_style_combo.hide()
 
-        # Bottom controls row: wave dirs left, fill toggle right
-        bottom_row = QWidget()
-        bottom_layout = QHBoxLayout(bottom_row)
-        bottom_layout.setContentsMargins(0, 0, 0, 0)
-        bottom_layout.setSpacing(10)
+        self.ambient_region_combo = QComboBox()
+        self.ambient_region_combo.addItems(["Full Screen", "Cinema Crop", "Lower Edge"])
+        self.ambient_region_combo.setCurrentText("Full Screen")
+        self.ambient_region_combo.setFixedSize(145, 28)
+        self.ambient_region_combo.setCursor(Qt.PointingHandCursor)
+        self.ambient_region_combo.setToolTip(
+            "Full Screen: entire display  |  Cinema Crop: skips black bars  |  Lower Edge: samples near keyboard"
+        )
+        self.ambient_region_combo.setStyleSheet(COMBO_QSS)
+        self.ambient_region_combo.currentTextChanged.connect(
+            self.on_ambient_region_changed
+        )
+        self.ambient_region_combo.hide()
+
+        self.audio_style_combo = QComboBox()
+        self.audio_style_combo.addItems(["Smooth VU", "Center Shockwave", "4-Band EQ"])
+        self.audio_style_combo.setCurrentText("Smooth VU")
+        self.audio_style_combo.setFixedSize(155, 28)
+        self.audio_style_combo.setCursor(Qt.PointingHandCursor)
+        self.audio_style_combo.setToolTip(
+            "Smooth VU: level bar  |  Center Shockwave: center-out beat bloom  |  4-Band EQ: freq per zone"
+        )
+        self.audio_style_combo.setStyleSheet(COMBO_QSS)
+        self.audio_style_combo.currentTextChanged.connect(
+            self.on_audio_style_changed
+        )
+        self.audio_style_combo.hide()
+
+        self.audio_color_combo = QComboBox()
+        self.audio_color_combo.addItems(["Dynamic Rainbow", "Custom Colors", "Drop Ember", "Neon Pulse"])
+        self.audio_color_combo.setCurrentText("Dynamic Rainbow")
+        self.audio_color_combo.setFixedSize(150, 28)
+        self.audio_color_combo.setCursor(Qt.PointingHandCursor)
+        self.audio_color_combo.setToolTip("Visualizer color palette (choose Custom Colors to use your zone colors)")
+        self.audio_color_combo.setStyleSheet(COMBO_QSS)
+        self.audio_color_combo.currentTextChanged.connect(
+            self.on_audio_color_mode_changed
+        )
+        self.audio_color_combo.hide()
+
+        # Bottom controls row
+        self.bottom_row = QWidget()
+        bottom_layout = QHBoxLayout(self.bottom_row)
+        bottom_layout.setContentsMargins(0, 4, 0, 0)
+        bottom_layout.setSpacing(8)
         bottom_layout.addWidget(self.scanner_rainbow_cb)
         bottom_layout.addWidget(self.reactive_rainbow_cb)
         bottom_layout.addWidget(self.wave_dir_widget)
         bottom_layout.addWidget(self.smooth_wave_dir_widget)
+        bottom_layout.addWidget(self.audio_style_combo)
         bottom_layout.addStretch()
         bottom_layout.addWidget(self.smooth_wave_palette_combo)
         bottom_layout.addWidget(self.reactive_style_combo)
+        bottom_layout.addWidget(self.ambient_region_combo)
+        bottom_layout.addWidget(self.audio_color_combo)
         bottom_layout.addWidget(self.wave_fill_cb)
-        controls_layout.addWidget(bottom_row, 7, 0, 1, 4, Qt.AlignVCenter)
+        bottom_layout.addWidget(self.wave_fill_black_cb)
+        controls_layout.addWidget(self.bottom_row)
 
-        # Valorant Spike Timer specific controls
-        self.spike_timer_widget = QWidget()
-        spike_layout = QVBoxLayout(self.spike_timer_widget)
-        spike_layout.setContentsMargins(0, 10, 0, 0)
-        
-        self.spike_info_label = QLabel("The app is automatically scanning the top center of your screen for the Spike icon.\nPlay in Borderless Windowed mode for screen capture to work.")
-        self.spike_info_label.setWordWrap(True)
-        self.spike_info_label.setStyleSheet("color: #E2E2E2; margin-bottom: 5px;")
-        
-        spike_controls_layout = QHBoxLayout()
-        self.spike_res_combo = QComboBox()
-        self.spike_res_combo.addItems(["1920x1080 (16:9)", "2560x1440 (16:9)", "3840x2160 (16:9)"])
-        self.spike_res_combo.setStyleSheet(
-            "QComboBox { background-color: #1A1A1E; color: #E2E2E2; border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; padding: 6px 8px; font-weight: 600; }"
-            "QComboBox::drop-down { border: none; width: 20px; }"
-            "QComboBox QAbstractItemView { background-color: #1A1A1E; color: #E2E2E2; selection-background-color: #00E5FF; selection-color: #0E0E12; }"
-        )
-        
-        self.btn_spike_calibrate = QPushButton("Calibrate UI Red")
-        self.btn_spike_calibrate.setCursor(Qt.PointingHandCursor)
-        self.btn_spike_calibrate.setStyleSheet("QPushButton { padding: 6px 12px; background-color: #E03C31; color: white; border-radius: 4px; font-weight: bold; } QPushButton:hover { background-color: #FF4A3D; }")
-        self.btn_spike_calibrate.clicked.connect(self.calibrate_spike_red)
-        self.btn_spike_calibrate.setToolTip("Go to a custom game, plant the spike, and click this to learn the exact Red color of the Spike UI.")
-        
-        self.btn_spike_test = QPushButton("Test 45s Detonation")
-        self.btn_spike_test.setCursor(Qt.PointingHandCursor)
-        self.btn_spike_test.setStyleSheet("QPushButton { padding: 6px 12px; background-color: #1A1A1E; color: #E2E2E2; border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; } QPushButton:hover { background-color: rgba(255,255,255,0.1); }")
-        self.btn_spike_test.clicked.connect(self.test_spike_timer)
-        
-        spike_controls_layout.addWidget(self.spike_res_combo)
-        spike_controls_layout.addWidget(self.btn_spike_calibrate)
-        spike_controls_layout.addWidget(self.btn_spike_test)
-        spike_controls_layout.addStretch()
-        
-        spike_layout.addWidget(self.spike_info_label)
-        spike_layout.addLayout(spike_controls_layout)
-        self.spike_timer_widget.hide()
+        controls_card_layout.addWidget(self.controls_slot)
+        canvas_layout.addWidget(controls_card)
+        canvas_layout.addStretch(1)
 
-        left_layout.addWidget(self.controls_slot)
-        left_layout.addSpacing(-52)
+        canvas_scroll.setWidget(canvas_widget)
+        main_layout.addWidget(canvas_scroll, stretch=1)
 
-        self.colors_group = QGroupBox("Zone Colors")
-        self.colors_group.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
-        self.colors_group.setStyleSheet(
-            "QGroupBox { color: #00E5FF; font-size: 16px; font-weight: bold; padding-top: 22px; }"
-        )
-        colors_layout = QGridLayout(self.colors_group)
-        colors_layout.setSpacing(8)
-        colors_layout.setContentsMargins(10, 4, 10, 10)
-
-        self.zone_colors = [
-            [255, 252, 247],
-            [255, 252, 247],
-            [255, 252, 247],
-            [255, 252, 247],
-        ]
-        self.color_buttons = []
-        for i in range(4):
-            btn = QPushButton()
-            btn.setCursor(Qt.PointingHandCursor)
-            btn.setFixedSize(100, 40)
-            self.update_button_color(btn, self.zone_colors[i])
-            btn.clicked.connect(lambda *args, idx=i: self.pick_color(idx))
-            self.color_buttons.append(btn)
-            colors_layout.addWidget(btn, 0, i)
-        self.global_color = [255, 252, 247]
-        self.global_color_btn = QPushButton()
-        self.global_color_btn.setCursor(Qt.PointingHandCursor)
-        self.global_color_btn.setFixedHeight(25)
-        self.update_button_color(self.global_color_btn, self.global_color)
-        self.global_color_btn.clicked.connect(self.pick_global_color)
-        colors_layout.addWidget(self.global_color_btn, 1, 0, 1, 4)
-
-        left_layout.addWidget(self.colors_group)
-
-        self.preview_panel = QFrame()
-        self.preview_panel.setObjectName("EmbeddedPreviewFrame")
-        self.preview_panel.setStyleSheet(
-            "QFrame#EmbeddedPreviewFrame { border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 10px; background-color: rgba(255, 255, 255, 0.02); }"
-        )
-        self.preview_panel.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        preview_panel_layout = QVBoxLayout(self.preview_panel)
-        preview_panel_layout.setContentsMargins(12, 10, 12, 12)
-        preview_panel_layout.setSpacing(8)
-
-        self.preview_header_widget = QWidget(self.preview_panel)
-        preview_header_layout = QHBoxLayout(self.preview_header_widget)
-        preview_header_layout.setContentsMargins(0, 0, 0, 0)
-        preview_header_layout.setSpacing(8)
-        preview_title = QLabel("Live Preview")
-        preview_title.setStyleSheet(
-            "color: #00E5FF; font-size: 13px; font-weight: bold;"
-        )
-        self.btn_preview_toggle_small = QPushButton("On")
-        self.btn_preview_toggle_small.setCheckable(True)
-        self.btn_preview_toggle_small.setChecked(True)
-        self.btn_preview_toggle_small.setCursor(Qt.PointingHandCursor)
-        self.btn_preview_toggle_small.setFixedSize(44, 22)
-        self.btn_preview_toggle_small.setStyleSheet(
-            "QPushButton { background-color: rgba(255, 255, 255, 0.04); color: #8F97A3; border: 1px solid rgba(255,255,255,0.10); border-radius: 11px; font-size: 10px; font-weight: 700; padding: 0 6px; }"
-            "QPushButton:hover { background-color: rgba(0, 229, 255, 0.08); color: #E2E2E2; }"
-            "QPushButton:checked { background-color: #00E5FF; color: #0E0E12; border: 1px solid #00E5FF; }"
-        )
-        self.btn_preview_toggle_small.setToolTip("Toggle live preview")
-        self.btn_preview_toggle_small.clicked.connect(self.set_preview_visible)
-        preview_header_layout.addWidget(preview_title)
-        preview_header_layout.addStretch()
-        preview_header_layout.addWidget(self.btn_preview_toggle_small)
-        preview_panel_layout.addWidget(self.preview_header_widget)
-
-        self.embedded_preview = KeyboardPreviewWidget(self, self.preview_panel)
-        self.embedded_preview.setMinimumHeight(0)
-        self.embedded_preview.setSizePolicy(
-            QSizePolicy.Expanding, QSizePolicy.Expanding
-        )
-        preview_panel_layout.addWidget(self.embedded_preview, 1)
-        self.preview_opacity_effect = QGraphicsOpacityEffect(self.embedded_preview)
-        self.embedded_preview.setGraphicsEffect(self.preview_opacity_effect)
-        self.preview_opacity_effect.setOpacity(1.0)
-        self.preview_anim = QVariantAnimation(self)
-        self.preview_anim.setDuration(220)
-        self.preview_anim.setEasingCurve(QEasingCurve.InOutQuad)
-        self.preview_anim.valueChanged.connect(self.on_preview_anim_value)
-        self.preview_anim.finished.connect(self.on_preview_anim_finished)
-        self.preview_anim_start_height = 0
-        self.preview_enabled = True
-        self.preview_user_enabled = True
-        self.preview_forced_by_mode = False
-
-        left_layout.addWidget(self.spike_timer_widget)
-        left_layout.addWidget(self.preview_panel)
-        from core.config import SOFTWARE_MODES, HARDWARE_MODES, DEFAULT_CONTROL_SETTINGS, DEFAULT_MODE_SETTINGS
-        self.SOFTWARE_MODES = list(SOFTWARE_MODES)
-        self.HARDWARE_MODES = HARDWARE_MODES
-        self.default_control_settings = dict(DEFAULT_CONTROL_SETTINGS)
-        self.DEFAULT_MODE_SETTINGS = DEFAULT_MODE_SETTINGS
-        self.mode_settings = self.build_default_mode_settings()
-        self.wave_direction = "left"
-        self.smooth_wave_direction = "left"
-        self.mode_list = QListWidget()
-        self.mode_list.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
-        self.mode_list.verticalScrollBar().setSingleStep(15)
-        self.mode_list.addItems(self.HARDWARE_MODES + self.SOFTWARE_MODES)
-        self.mode_list.setCurrentRow(0)
-        self.mode_list.currentTextChanged.connect(self.on_mode_changed)
-        right_layout.addWidget(self.mode_list)
-
-        self.mode_description_label = QLabel(
-            "Select an effect to see a quick description."
-        )
-        self.mode_description_label.setWordWrap(True)
-        self.mode_description_label.setStyleSheet(
-            "color: #8F97A3; font-size: 11px; line-height: 1.4; padding: 2px 2px 0 2px;"
-        )
-        self.mode_description_label.setMinimumHeight(48)
-        self.mode_description_label.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-        right_layout.addWidget(self.mode_description_label)
-
-
-
-        self.presets = {}
-        preset_group = QGroupBox("Custom Presets")
-        self.preset_group = preset_group
-        self.preset_layout = QGridLayout(preset_group)
-        self.preset_layout.setContentsMargins(10, 8, 10, 8)
-        self.preset_layout.setHorizontalSpacing(8)
-        self.preset_layout.setVerticalSpacing(6)
-        self.preset_combo = QComboBox()
-        self.preset_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.preset_combo.setStyleSheet(
-            "\n            QComboBox { background-color: #1A1A1E; color: white; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 6px; padding: 6px; }\n            QComboBox::drop-down { border: none; }\n        "
-        )
-        self.preset_combo.activated.connect(self.apply_preset_from_ui)
-        self.btn_save_preset = QPushButton()
-        self.btn_save_preset.setIcon(QIcon(plus_icon_path))
-        self.btn_save_preset.setFixedSize(30, 30)
-        self.btn_save_preset.setCursor(Qt.PointingHandCursor)
-        self.btn_save_preset.setStyleSheet(
-            "QPushButton { background-color: rgba(255, 255, 255, 0.05); border-radius: 6px; border: 1px solid rgba(255,255,255,0.1); } QPushButton:hover { background-color: rgba(0, 229, 255, 0.2); border: 1px solid #00E5FF; }"
-        )
-        self.btn_save_preset.clicked.connect(self.save_new_preset)
-        self.btn_delete_preset = QPushButton()
-        self.btn_delete_preset.setIcon(QIcon(minus_icon_path))
-        self.btn_delete_preset.setFixedSize(30, 30)
-        self.btn_delete_preset.setCursor(Qt.PointingHandCursor)
-        self.btn_delete_preset.setStyleSheet(
-            "QPushButton { background-color: rgba(255, 255, 255, 0.05); border-radius: 6px; border: 1px solid rgba(255,255,255,0.1); } QPushButton:hover { background-color: rgba(255, 85, 85, 0.2); border: 1px solid #FF5555; }"
-        )
-        self.btn_delete_preset.clicked.connect(self.delete_preset)
-        tool_btn_css = "QPushButton { background-color: rgba(255, 255, 255, 0.05); color: #E2E2E2; border-radius: 6px; border: 1px solid rgba(255,255,255,0.1); padding: 0 10px; font-weight: 600; } QPushButton:hover { background-color: rgba(0, 229, 255, 0.12); border: 1px solid #00E5FF; }"
-        self.btn_import_presets = QPushButton("Import")
-        self.btn_import_presets.setFixedHeight(30)
-        self.btn_import_presets.setCursor(Qt.PointingHandCursor)
-        self.btn_import_presets.setStyleSheet(tool_btn_css)
-        self.btn_import_presets.clicked.connect(self.import_presets)
-        self.btn_export_presets = QPushButton("Export")
-        self.btn_export_presets.setFixedHeight(30)
-        self.btn_export_presets.setCursor(Qt.PointingHandCursor)
-        self.btn_export_presets.setStyleSheet(tool_btn_css)
-        self.btn_export_presets.clicked.connect(self.export_presets)
-        self.update_preset_toolbar_layout(force=True)
-
-        self.btn_reset_mode = QPushButton("Reset This Mode")
-        self.btn_reset_mode.setCursor(Qt.PointingHandCursor)
-        self.btn_reset_mode.setStyleSheet(
-            "QPushButton { background-color: rgba(255, 255, 255, 0.04); color: #E2E2E2; border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 8px 12px; font-weight: 700; }"
-            "QPushButton:hover { background-color: rgba(255, 170, 0, 0.10); border: 1px solid rgba(255, 170, 0, 0.45); color: #FFD27A; }"
-        )
-        self.btn_reset_mode.clicked.connect(self.reset_current_mode_settings)
-        right_layout.addWidget(self.btn_reset_mode)
-
-        self.btn_effect_studio = QPushButton("Effect Builder (Beta)")
-        self.btn_effect_studio.setCursor(Qt.PointingHandCursor)
-        self.btn_effect_studio.setStyleSheet(
-            "QPushButton { background-color: rgba(0, 229, 255, 0.12); color: #00F2FF; border: 1px solid #00F2FF; border-radius: 8px; padding: 8px 12px; font-weight: 700; }"
-            "QPushButton:hover { background-color: #00E5FF; color: #0B0C10; }"
-        )
-        self.btn_effect_studio.clicked.connect(self.open_effect_studio)
-        right_layout.addWidget(self.btn_effect_studio)
-
-        right_layout.addWidget(preset_group)
         self.reload_custom_effects()
         self.kb = None
         self.visualizer_process = None
@@ -1925,14 +1425,7 @@ class RGBControllerApp(QMainWindow):
         )
         self.timer_interval_active_ms = 33
         self.timer_interval_idle_ms = 150
-        
-        # Valorant Spike Timer states
-        self.spike_active = False
-        self.spike_start_time = 0
-        self.spike_cooldown_until = 0
-        self.last_spike_scan = 0
-        self.spike_target_red = (224, 60, 49)
-        
+
         # Thread safety lock for custom_colors
         self.color_lock = threading.Lock()
 
@@ -1955,16 +1448,6 @@ class RGBControllerApp(QMainWindow):
         self.sct = None
         self.preview_window = None
         self.frames_editor = None
-        self.pomo_running = False
-        self.pomo_total_seconds = 0
-        self.pomo_remaining_seconds = 0
-        self.pomo_is_finished = False
-        self.pomo_flash_on = False
-        
-        self.pomo_ui_timer = QTimer(self)
-        self.pomo_ui_timer.setInterval(1000)
-        self.pomo_ui_timer.timeout.connect(self._tick_pomo_ui)
-        self.pomo_ui_timer.start()
         QApplication.processEvents()
         try:
             self.effect_manager = EffectManager()
@@ -1994,7 +1477,6 @@ class RGBControllerApp(QMainWindow):
         self._display_power_notify_handles = []
         self._wts_registered_hwnd = None
         try:
-            import ctypes
             from ctypes import wintypes
             user32 = ctypes.windll.user32
             user32.RegisterPowerSettingNotification.argtypes = [
@@ -2086,21 +1568,24 @@ class RGBControllerApp(QMainWindow):
 
         dialog = QDialog(self)
         dialog.setWindowTitle(f"Update Available: {latest_version}")
-        dialog.setFixedSize(980, 500)
+        lock_fixed_dialog(dialog, 980, 500)
+        dialog.setStyleSheet("QDialog { background-color: #09090B; color: #F4F4F6; }")
 
         layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(12)
 
         lbl = QLabel(
             f"A new version of 4 Zone RGB Toolkit ({latest_version}) is available!\n"
             f"You are currently running {CURRENT_VERSION}.\n\nRelease Notes:"
         )
-        lbl.setStyleSheet("font-weight: bold; font-size: 18px; color: #E2E2E2;")
+        lbl.setStyleSheet("font-weight: 700; font-size: 16px; color: #F4F4F6;")
         layout.addWidget(lbl)
 
         browser = QTextBrowser()
         browser.setMarkdown(release_notes)
         browser.setStyleSheet(
-            "background-color: #1E1E1E; color: #E2E2E2; border: 1px solid #333; padding: 15px; font-size: 16px; line-height: 1.5;"
+            "background-color: #131318; color: #E4E4E9; border: 1px solid #22222B; border-radius: 10px; padding: 14px; font-size: 14px;"
         )
         layout.addWidget(browser)
 
@@ -2109,16 +1594,13 @@ class RGBControllerApp(QMainWindow):
 
         btn_remind = QPushButton("Remind Me Later")
         btn_remind.setCursor(Qt.PointingHandCursor)
-        btn_remind.setStyleSheet(
-            "padding: 8px 15px; background: #333333; color: white; border-radius: 4px;"
-        )
+        btn_remind.setFixedHeight(34)
         btn_remind.clicked.connect(dialog.reject)
 
         btn_install = QPushButton("Install Now")
         btn_install.setCursor(Qt.PointingHandCursor)
-        btn_install.setStyleSheet(
-            "padding: 8px 15px; background: #00E5FF; color: black; font-weight: bold; border-radius: 4px;"
-        )
+        btn_install.setFixedHeight(34)
+        btn_install.setStyleSheet(ACCENT_BUTTON_QSS)
         btn_install.clicked.connect(dialog.accept)
 
         btn_layout.addWidget(btn_remind)
@@ -2313,64 +1795,20 @@ class RGBControllerApp(QMainWindow):
             QApplication.instance().quit()
         os._exit(0)
 
-    def _get_preview_open_height(self):
-        if not hasattr(self, "preview_panel"):
-            return 88
-        panel_layout = self.preview_panel.layout()
-        if panel_layout is None:
-            return 88
-        margins = panel_layout.contentsMargins()
-        header_height = (
-            self.preview_header_widget.sizeHint().height()
-            if hasattr(self, "preview_header_widget")
-            else 24
-        )
-        available = (
-            self.preview_panel.height()
-            - margins.top()
-            - margins.bottom()
-            - header_height
-            - panel_layout.spacing()
-        )
-        return max(88, available)
-
-    def on_preview_anim_value(self, value):
-        if not hasattr(self, "embedded_preview"):
-            return
-        ratio = max(0.0, min(1.0, float(value)))
-        new_height = int(self.preview_anim_start_height * ratio)
-        self.embedded_preview.setMaximumHeight(max(0, new_height))
-        if hasattr(self, "preview_opacity_effect"):
-            self.preview_opacity_effect.setOpacity(ratio)
-
-    def on_preview_anim_finished(self):
-        if not hasattr(self, "embedded_preview"):
-            return
-        if self.preview_enabled:
-            target_height = self._get_preview_open_height()
-            self.embedded_preview.setMaximumHeight(target_height)
-            self.embedded_preview.setVisible(True)
-            if hasattr(self, "preview_opacity_effect"):
-                self.preview_opacity_effect.setOpacity(1.0)
-        else:
-            self.embedded_preview.setMaximumHeight(0)
-            self.embedded_preview.setVisible(False)
-        self._sync_preview_toggle_button()
-
     def _sync_preview_toggle_button(self):
         if not hasattr(self, "btn_preview_toggle_small"):
             return
         self.btn_preview_toggle_small.blockSignals(True)
         self.btn_preview_toggle_small.setChecked(bool(self.preview_enabled))
-        self.btn_preview_toggle_small.setText("On" if self.preview_enabled else "Off")
+        self.btn_preview_toggle_small.setText("Preview")
         forced_off = bool(getattr(self, "preview_forced_by_mode", False))
         self.btn_preview_toggle_small.setEnabled(not forced_off)
         if forced_off:
             self.btn_preview_toggle_small.setToolTip(
-                "Preview is auto-disabled for this mode."
+                "Live animation preview is auto-disabled for this mode."
             )
         else:
-            self.btn_preview_toggle_small.setToolTip("Toggle live preview")
+            self.btn_preview_toggle_small.setToolTip("Toggle live animated RGB preview")
         self.btn_preview_toggle_small.blockSignals(False)
 
     def save_preview_preference(self):
@@ -2378,6 +1816,7 @@ class RGBControllerApp(QMainWindow):
         settings.setValue(
             "preview_user_enabled", bool(getattr(self, "preview_user_enabled", True))
         )
+        settings.sync()
 
     def _set_preview_visible_internal(self, visible):
         requested_visible = bool(visible)
@@ -2386,40 +1825,15 @@ class RGBControllerApp(QMainWindow):
             self.preview_window.close()
             self.preview_window = None
 
-        if not hasattr(self, "embedded_preview"):
-            self.preview_enabled = requested_visible
-            self._sync_preview_toggle_button()
-            return
-
-        if hasattr(self, "preview_anim"):
-            self.preview_anim.stop()
-
-        if requested_visible:
-            self.preview_enabled = True
-            self.embedded_preview.setVisible(True)
-            self.embedded_preview.setMaximumHeight(self._get_preview_open_height())
-            if hasattr(self, "preview_opacity_effect"):
-                self.preview_opacity_effect.setOpacity(1.0)
-        else:
-            self.preview_enabled = False
-            self.embedded_preview.setVisible(True)
-            self.preview_anim_start_height = max(
-                1, self.embedded_preview.height(), self.embedded_preview.maximumHeight()
-            )
-            if hasattr(self, "preview_anim"):
-                self.preview_anim.setStartValue(1.0)
-                self.preview_anim.setEndValue(0.0)
-                self.preview_anim.start()
-            else:
-                self.embedded_preview.setMaximumHeight(0)
-                self.embedded_preview.setVisible(False)
+        self.preview_enabled = requested_visible
+        if hasattr(self, "interactive_keyboard"):
+            self.interactive_keyboard.set_live_preview_enabled(requested_visible)
+            self.interactive_keyboard.refresh_now()
 
         self._sync_preview_toggle_button()
 
     def apply_preview_mode_policy(self, mode_name):
-        restricted_mode = (
-            mode_name in self.HARDWARE_MODES or mode_name == "Live Audio Visualizer"
-        )
+        restricted_mode = mode_name in self.HARDWARE_MODES
         self.preview_forced_by_mode = restricted_mode
         if restricted_mode:
             if self.preview_enabled:
@@ -2481,6 +1895,8 @@ class RGBControllerApp(QMainWindow):
     def save_runtime_state_settings(self):
         settings = QSettings("4ZoneRgbToolkit", "Preferences")
         settings.setValue("mode_settings", json.dumps(self.mode_settings))
+        settings.setValue("zone_colors", json.dumps(self.zone_colors))
+        settings.setValue("global_color", json.dumps(self.global_color))
         current_mode = (
             self.mode_list.currentItem().text()
             if self.mode_list.currentItem()
@@ -2490,6 +1906,7 @@ class RGBControllerApp(QMainWindow):
         settings.setValue(
             "preview_user_enabled", bool(getattr(self, "preview_user_enabled", True))
         )
+        settings.sync()
 
     def update_mode_description(self, mode_name):
         descriptions = {
@@ -2498,7 +1915,7 @@ class RGBControllerApp(QMainWindow):
             "Breath": "Pulses the selected zone colors in and out.",
             "Smooth": "Runs the keyboard firmware smooth transition effect.",
             "Wave": "Uses the hardware wave effect with selectable direction.",
-            "Smooth Wave": "Software gradient sweep across zones. Fill Mode can cycle fixed palettes.",
+            "Smooth Wave": "Silky gradient sweep across zones. Supports palettes and Fill Mode wipes.",
             "Lightning": "Cinematic storm flashes with staged strikes, flicker, and afterglow.",
             "Party": "Beat-style party lighting with tempo-driven color bursts.",
             "Realistic Fire": "Hot ember-style flicker with deep red and orange motion.",
@@ -2508,10 +1925,8 @@ class RGBControllerApp(QMainWindow):
             "Ambient Screen Color": "Mirrors the display onto the keyboard with adjustable FPS and vibrance.",
             "Battery Visualizer": "Maps battery level across the four keyboard zones.",
             "Mouse-Reactive Aura": "Shifts lighting in response to mouse movement.",
-            "Pomodoro Timer": "Turns the keyboard into a full-session progress indicator.",
-            "Live Audio Visualizer": "A 4-band audio-reactive equalizer using your selected zone colors.",
+            "Live Audio Visualizer": "Beat-reactive 4-zone visualizer with Center Shockwave, 4-Band EQ, and Smooth VU modes.",
             "Temperature Mode": "Displays CPU average core temp on Zones 1 & 2, and GPU core temp on Zones 3 & 4. Colors range from Blue (<40°C) to Flashing Red (>100°C).",
-            "Valorant Spike Timer": "Scans the top-center of the screen for the Spike Planted icon and automatically runs a perfectly timed 45s visual detonation countdown.",
         }
         self.mode_description_label.setText(
             descriptions.get(
@@ -2521,72 +1936,37 @@ class RGBControllerApp(QMainWindow):
         )
 
     def sync_control_label_widths(self):
-        if not hasattr(self, "control_value_labels") or not self.control_value_labels:
-            return
-        samples = [
-            "Brightness: 100%",
-            "Smoothness: 100%",
-            "Vibrance: 3.0x",
-            "Animation Speed: 100%",
-            "Lightning Frequency: 100%",
-            "Party Tempo: 100%",
-            "Visualizer Sensitivity: 100%",
-            "Fire Flicker Speed: 100%",
-            "Scanner Sweep Speed: 100%",
-            "Aurora Shift Speed: 100%",
-            "Meteor Speed: 100%",
-            "Storm Intensity: 100%",
-            "Ambient FPS: 60",
-            "Flicker Reduction: 50",
-        ]
-        samples.extend(label.text() for label in self.control_value_labels)
-        fm = self.control_value_labels[0].fontMetrics()
-        target_width = max(fm.horizontalAdvance(text) for text in samples) + 14
-        for label in self.control_value_labels:
-            label.setMinimumWidth(target_width)
-            label.setMaximumWidth(target_width)
-            label.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
+        return
 
     def update_preset_toolbar_layout(self, force=False):
-        if not all(
-            hasattr(self, name)
-            for name in (
-                "preset_layout",
-                "preset_group",
-                "preset_combo",
-                "btn_save_preset",
-                "btn_delete_preset",
-                "btn_import_presets",
-                "btn_export_presets",
-            )
-        ):
+        return
+
+    def set_mode_filter(self, category: str):
+        self._mode_filter = category
+        if hasattr(self, "_mode_filter_buttons"):
+            for key, btn in self._mode_filter_buttons.items():
+                btn.blockSignals(True)
+                btn.setChecked(key == category)
+                btn.blockSignals(False)
+        if not hasattr(self, "mode_list"):
             return
-        group_width = self.preset_group.width() or (self.width() // 3)
-        compact = group_width < 430
-        if (not force) and getattr(self, "_preset_toolbar_compact", None) == compact:
-            return
-        self._preset_toolbar_compact = compact
-
-        while self.preset_layout.count():
-            self.preset_layout.takeAt(0)
-
-        for col in range(5):
-            self.preset_layout.setColumnStretch(col, 0)
-
-        if compact:
-            self.preset_layout.addWidget(self.preset_combo, 0, 0, 1, 5)
-            self.preset_layout.addWidget(self.btn_save_preset, 1, 0)
-            self.preset_layout.addWidget(self.btn_delete_preset, 1, 1)
-            self.preset_layout.addWidget(self.btn_import_presets, 1, 3)
-            self.preset_layout.addWidget(self.btn_export_presets, 1, 4)
-            self.preset_layout.setColumnStretch(2, 1)
-        else:
-            self.preset_layout.addWidget(self.preset_combo, 0, 0)
-            self.preset_layout.addWidget(self.btn_save_preset, 0, 1)
-            self.preset_layout.addWidget(self.btn_delete_preset, 0, 2)
-            self.preset_layout.addWidget(self.btn_import_presets, 0, 3)
-            self.preset_layout.addWidget(self.btn_export_presets, 0, 4)
-            self.preset_layout.setColumnStretch(0, 1)
+        from core.config import SOFTWARE_MODES as BASE_SOFTWARE_MODES
+        hw_set = set(self.HARDWARE_MODES)
+        base_sw_set = set(BASE_SOFTWARE_MODES)
+        for i in range(self.mode_list.count()):
+            item = self.mode_list.item(i)
+            name = item.text()
+            if category == "all":
+                show = True
+            elif category == "hardware":
+                show = name in hw_set
+            elif category == "software":
+                show = name in base_sw_set
+            elif category == "custom":
+                show = (name not in hw_set) and (name not in base_sw_set)
+            else:
+                show = True
+            item.setHidden(not show)
 
     def update_zone_color_controls_state(self, mode_name=None):
         mode_name = mode_name or (
@@ -2598,18 +1978,24 @@ class RGBControllerApp(QMainWindow):
             mode_name == "Smooth Wave"
             and self.smooth_wave_palette_combo.currentText() == "Custom 4-Color"
         )
-        is_zones_enabled = (
-            mode_name in ("Static", "Breath", "Mouse-Reactive Aura", "Scanner (Cylon)", "Reactive Typing", "Live Audio Visualizer")
-            or smooth_wave_custom
+        audio_custom = (
+            mode_name == "Live Audio Visualizer"
+            and hasattr(self, "audio_color_combo")
+            and self.audio_color_combo.currentText() == "Custom Colors"
         )
-        self.colors_group.setEnabled(is_zones_enabled)
-        if is_zones_enabled:
-            self.colors_group.setStyleSheet(
-                "QGroupBox { color: #00E5FF; font-size: 16px; font-weight: bold; padding-top: 22px; }"
-            )
-        else:
-            self.colors_group.setStyleSheet(
-                "QGroupBox { color: #555555; font-size: 16px; font-weight: bold; padding-top: 22px; }"
+        is_zones_enabled = (
+            mode_name in ("Static", "Breath", "Mouse-Reactive Aura", "Scanner (Cylon)", "Reactive Typing")
+            or smooth_wave_custom
+            or audio_custom
+        )
+        if hasattr(self, "interactive_keyboard"):
+            self.interactive_keyboard.set_zones_editable(is_zones_enabled)
+            self.interactive_keyboard.refresh_now()
+        if hasattr(self, "global_color_btn"):
+            self.global_color_btn.setEnabled(is_zones_enabled)
+        if hasattr(self, "zone_hint_label"):
+            self.zone_hint_label.setText(
+                "Click a zone or bar below to customize" if is_zones_enabled else "Colors driven by active effect"
             )
 
     # --- Hotkeys UI Logic ---
@@ -2902,7 +2288,6 @@ class RGBControllerApp(QMainWindow):
         self.launch_on_start_cb.blockSignals(True)
         self.start_minimized_cb.blockSignals(True)
         self.boot_gif_cb.blockSignals(True)
-        self.telemetry_cb.blockSignals(True)
         self.auto_update_cb.blockSignals(True)
         self.turn_off_unplugged_cb.blockSignals(True)
         self.turn_off_battery_saver_cb.blockSignals(True)
@@ -2933,12 +2318,6 @@ class RGBControllerApp(QMainWindow):
         self.start_minimized_cb.setChecked(start_min)
         self.boot_gif_cb.setChecked(
             settings.value("show_boot_gif", False, type=bool)
-        )
-        telemetry_val = settings.value("telemetry_enabled", True)
-        self.telemetry_cb.setChecked(
-            str(telemetry_val).lower() == "true"
-            if isinstance(telemetry_val, str)
-            else bool(telemetry_val)
         )
         self.auto_update_cb.setChecked(
             settings.value("auto_update", False, type=bool)
@@ -2998,6 +2377,16 @@ class RGBControllerApp(QMainWindow):
                             mode_data, dict
                         ):
                             loaded_mode_settings[mode_name].update(mode_data)
+                            if (
+                                mode_name == "Live Audio Visualizer"
+                                and "audio_style" not in mode_data
+                            ):
+                                if mode_data.get("brightness", 100) == 0:
+                                    loaded_mode_settings[mode_name]["brightness"] = 100
+                                if mode_data.get("speed", 60) == 20:
+                                    loaded_mode_settings[mode_name]["speed"] = 60
+                                if mode_data.get("flicker", 14) == 0:
+                                    loaded_mode_settings[mode_name]["flicker"] = 14
             except Exception as e:
                 print(f"Failed to load mode settings: {e}")
                 settings.setValue("mode_settings_backup_corrupted", mode_settings_json)
@@ -3007,6 +2396,32 @@ class RGBControllerApp(QMainWindow):
                 except Exception:
                     pass
         self.mode_settings = loaded_mode_settings
+        saved_zone_colors = settings.value("zone_colors", "")
+        if isinstance(saved_zone_colors, (str, bytes, bytearray)) and saved_zone_colors:
+            try:
+                parsed_zc = json.loads(saved_zone_colors)
+                if (
+                    isinstance(parsed_zc, list)
+                    and len(parsed_zc) == 4
+                    and all(isinstance(c, list) and len(c) == 3 for c in parsed_zc)
+                ):
+                    self.zone_colors = [[max(0, min(255, int(v))) for v in c] for c in parsed_zc]
+                    with self.color_lock:
+                        for i in range(4):
+                            self.custom_colors[i * 3 : i * 3 + 3] = self.zone_colors[i]
+            except Exception:
+                pass
+        saved_global_color = settings.value("global_color", "")
+        if isinstance(saved_global_color, (str, bytes, bytearray)) and saved_global_color:
+            try:
+                parsed_gc = json.loads(saved_global_color)
+                if isinstance(parsed_gc, list) and len(parsed_gc) == 3:
+                    self.global_color = [max(0, min(255, int(v))) for v in parsed_gc]
+                    self.update_button_color(self.global_color_btn, self.global_color)
+            except Exception:
+                pass
+        if hasattr(self, "interactive_keyboard"):
+            self.interactive_keyboard.refresh_now()
         preview_val = settings.value("preview_user_enabled", True)
         self.preview_user_enabled = (
             str(preview_val).lower() == "true"
@@ -3024,21 +2439,23 @@ class RGBControllerApp(QMainWindow):
         self.launch_on_start_cb.blockSignals(False)
         self.start_minimized_cb.blockSignals(False)
         self.boot_gif_cb.blockSignals(False)
-        self.telemetry_cb.blockSignals(False)
         self.auto_update_cb.blockSignals(False)
         self.turn_off_unplugged_cb.blockSignals(False)
         self.turn_off_battery_saver_cb.blockSignals(False)
         self.theater_mode_cb.blockSignals(False)
         self.display_off_sync_cb.blockSignals(False)
         if startup_p in self.presets:
-            if self.presets[startup_p].get("mode") == "Temperature Mode":
+            if self.presets[startup_p].get("mode") in ("Temperature Mode", "Pomodoro Timer", "Valorant Spike Timer"):
                 startup_p = "None (Use Last State)"
                 last_mode = "Off"
+                self.startup_preset_combo.blockSignals(True)
+                self.startup_preset_combo.setCurrentText("None (Use Last State)")
+                self.startup_preset_combo.blockSignals(False)
 
         if startup_p in self.presets:
             self.apply_preset_logic(startup_p)
         else:
-            if last_mode == "Temperature Mode":
+            if last_mode in ("Temperature Mode", "Pomodoro Timer", "Valorant Spike Timer"):
                 last_mode = "Off"
             items = self.mode_list.findItems(last_mode, Qt.MatchExactly)
             if items:
@@ -3051,6 +2468,7 @@ class RGBControllerApp(QMainWindow):
         )
         self.apply_preview_mode_policy(current_mode)
         self.refresh_power_policy_state()
+        settings.sync()
 
     def save_settings(self, *args):
         settings = QSettings("4ZoneRgbToolkit", "Preferences")
@@ -3060,6 +2478,8 @@ class RGBControllerApp(QMainWindow):
         settings.setValue("startup_preset", self.startup_preset_combo.currentText())
         settings.setValue("saved_presets", json.dumps(self.presets))
         settings.setValue("mode_settings", json.dumps(self.mode_settings))
+        settings.setValue("zone_colors", json.dumps(self.zone_colors))
+        settings.setValue("global_color", json.dumps(self.global_color))
         current_mode = (
             self.mode_list.currentItem().text()
             if self.mode_list.currentItem()
@@ -3072,7 +2492,8 @@ class RGBControllerApp(QMainWindow):
         launch_start = self.launch_on_start_cb.isChecked()
         settings.setValue("launch_on_start", launch_start)
         settings.setValue("start_minimized", self.start_minimized_cb.isChecked())
-        settings.setValue("telemetry_enabled", self.telemetry_cb.isChecked())
+        settings.remove("telemetry_enabled")
+        settings.remove("telemetry_v3_3_migrated")
         settings.setValue("auto_update", self.auto_update_cb.isChecked())
         settings.setValue(
             "turn_off_when_unplugged", self.turn_off_unplugged_cb.isChecked()
@@ -3086,6 +2507,7 @@ class RGBControllerApp(QMainWindow):
         settings.setValue(
             "display_off_sync_enabled", self.display_off_sync_cb.isChecked()
         )
+        settings.sync()
 
         self.manage_startup_registry(launch_start)
 
@@ -3267,67 +2689,104 @@ class RGBControllerApp(QMainWindow):
         if reply == QMessageBox.Yes:
             settings = QSettings("4ZoneRgbToolkit", "Preferences")
             settings.clear()
+            settings.sync()
             self.manage_startup_registry(True)
-            self.minimize_to_tray_cb.blockSignals(True)
-            self.launch_on_start_cb.blockSignals(True)
-            self.start_minimized_cb.blockSignals(True)
-            self.boot_gif_cb.blockSignals(True)
-            self.turn_off_unplugged_cb.blockSignals(True)
-            self.turn_off_battery_saver_cb.blockSignals(True)
-            self.theater_mode_cb.blockSignals(True)
-            self.display_off_sync_cb.blockSignals(True)
-            self.startup_preset_combo.blockSignals(True)
-            self.minimize_to_tray_cb.setChecked(False)
-            self.launch_on_start_cb.setChecked(True)
-            self.start_minimized_cb.setChecked(False)
-            self.boot_gif_cb.setChecked(False)
-            self.turn_off_unplugged_cb.setChecked(False)
-            self.turn_off_battery_saver_cb.setChecked(False)
-            self.theater_mode_cb.setChecked(False)
-            self.display_off_sync_cb.setChecked(False)
-            self.turn_off_when_unplugged = False
-            self.turn_off_when_battery_saver = False
-            self.cinema_mode_enabled = False
-            self.display_off_sync_enabled = False
-            if hasattr(self, "theater_manager"):
-                self.theater_manager.set_enabled(False)
-            if hasattr(self, "display_off_manager"):
-                self.display_off_manager.set_enabled(False)
-            self._is_power_policy_forcing_off = False
-            self.presets = {}
-            self.hotkeys = {}
-            if hasattr(self, "hotkey_listener"):
-                self.hotkey_listener.update_hotkeys(self.hotkeys)
-            if hasattr(self, "refresh_hotkeys_ui"):
-                self.refresh_hotkeys_ui()
-            self.mode_settings = self.build_default_mode_settings()
-            self.wave_direction = "left"
-            self.smooth_wave_direction = "left"
-            self.preview_user_enabled = True
-            self.preview_forced_by_mode = False
-            self.wave_fill_cb.setChecked(False)
-            self.scanner_rainbow_cb.setChecked(False)
-            self.smooth_wave_palette_combo.setCurrentText("RGBW")
-            self.update_preset_combos()
-            self.minimize_to_tray_cb.blockSignals(False)
-            self.launch_on_start_cb.blockSignals(False)
-            self.start_minimized_cb.blockSignals(False)
-            self.boot_gif_cb.blockSignals(False)
-            self.turn_off_unplugged_cb.blockSignals(False)
-            self.turn_off_battery_saver_cb.blockSignals(False)
-            self.theater_mode_cb.blockSignals(False)
-            self.display_off_sync_cb.blockSignals(False)
-            self.startup_preset_combo.blockSignals(False)
-            self.bright_slider.setValue(100)
-            self.vibrance_slider.setValue(15)
-            self.speed_slider.setValue(20)
-            self.storm_slider.setValue(50)
+            reset_blocked = [
+                self.minimize_to_tray_cb,
+                self.launch_on_start_cb,
+                self.start_minimized_cb,
+                self.boot_gif_cb,
+                self.auto_update_cb,
+                self.turn_off_unplugged_cb,
+                self.turn_off_battery_saver_cb,
+                self.theater_mode_cb,
+                self.display_off_sync_cb,
+                self.startup_preset_combo,
+                self.wave_fill_cb,
+                self.wave_fill_black_cb,
+                self.scanner_rainbow_cb,
+                self.reactive_rainbow_cb,
+                self.smooth_wave_palette_combo,
+                self.reactive_style_combo,
+                self.ambient_region_combo,
+                self.audio_style_combo,
+                self.audio_color_combo,
+                self.bright_slider,
+                self.vibrance_slider,
+                self.speed_slider,
+                self.storm_slider,
+                self.ambient_fps_slider,
+                self.flicker_slider,
+            ]
+            for w in reset_blocked:
+                w.blockSignals(True)
+            try:
+                self.minimize_to_tray_cb.setChecked(False)
+                self.launch_on_start_cb.setChecked(True)
+                self.start_minimized_cb.setChecked(False)
+                self.boot_gif_cb.setChecked(False)
+                self.auto_update_cb.setChecked(False)
+                self.turn_off_unplugged_cb.setChecked(False)
+                self.turn_off_battery_saver_cb.setChecked(False)
+                self.theater_mode_cb.setChecked(False)
+                self.display_off_sync_cb.setChecked(False)
+                self.turn_off_when_unplugged = False
+                self.turn_off_when_battery_saver = False
+                self.cinema_mode_enabled = False
+                self.display_off_sync_enabled = False
+                if hasattr(self, "power_policy_timer") and self.power_policy_timer.isActive():
+                    self.power_policy_timer.stop()
+                if hasattr(self, "theater_manager"):
+                    self.theater_manager.set_enabled(False)
+                if hasattr(self, "display_off_manager"):
+                    self.display_off_manager.set_enabled(False)
+                self._is_power_policy_forcing_off = False
+                self.presets = {}
+                self.hotkeys = {}
+                self.zone_colors = [[255, 255, 255] for _ in range(4)]
+                self.global_color = [255, 255, 255]
+                with self.color_lock:
+                    for i in range(4):
+                        self.custom_colors[i * 3 : i * 3 + 3] = [255, 255, 255]
+                self.update_button_color(self.global_color_btn, self.global_color)
+                if hasattr(self, "interactive_keyboard"):
+                    self.interactive_keyboard.refresh_now()
+                if hasattr(self, "hotkey_listener"):
+                    self.hotkey_listener.update_hotkeys(self.hotkeys)
+                if hasattr(self, "refresh_hotkeys_ui"):
+                    self.refresh_hotkeys_ui()
+                self.mode_settings = self.build_default_mode_settings()
+                self.wave_direction = "right"
+                self.smooth_wave_direction = "right"
+                self.preview_user_enabled = True
+                self.preview_forced_by_mode = False
+                self.wave_fill_cb.setChecked(False)
+                self.wave_fill_black_cb.setChecked(False)
+                self.scanner_rainbow_cb.setChecked(False)
+                self.reactive_rainbow_cb.setChecked(False)
+                self.smooth_wave_palette_combo.setCurrentText("RGBW")
+                self.reactive_style_combo.setCurrentText("Fade")
+                self.ambient_region_combo.setCurrentText("Full Screen")
+                self.audio_style_combo.setCurrentText("Smooth VU")
+                self.audio_color_combo.setCurrentText("Dynamic Rainbow")
+                self.update_preset_combos()
+                self.startup_preset_combo.setCurrentText("None (Use Last State)")
+                self.bright_slider.setValue(100)
+                self.vibrance_slider.setValue(18)
+                self.speed_slider.setValue(20)
+                self.storm_slider.setValue(50)
+                self.ambient_fps_slider.setValue(25)
+                self.flicker_slider.setValue(0)
+            finally:
+                for w in reset_blocked:
+                    w.blockSignals(False)
+            self.refresh_power_policy_state()
             self.mode_list.setCurrentRow(0)
             items = self.mode_list.findItems("Static", Qt.MatchExactly)
             if items:
                 self.mode_list.setCurrentItem(items[0])
             self.on_mode_changed("Static")
-            self.save_preview_preference()
+            self.save_settings()
             QMessageBox.information(
                 self,
                 "Cache Cleared",
@@ -3393,8 +2852,12 @@ class RGBControllerApp(QMainWindow):
                 self.ambient_fps_slider,
                 self.flicker_slider,
                 self.wave_fill_cb,
+                self.wave_fill_black_cb,
                 self.scanner_rainbow_cb,
                 self.smooth_wave_palette_combo,
+                self.ambient_region_combo,
+                self.audio_style_combo,
+                self.audio_color_combo,
             ]
             for widget in blocked_widgets:
                 widget.blockSignals(True)
@@ -3426,16 +2889,25 @@ class RGBControllerApp(QMainWindow):
                 self.flicker_slider.setValue(
                     p.get("flicker", self.default_control_settings["flicker"])
                 )
-                self.zone_colors = p.get("colors", [[255, 0, 0] for _ in range(4)])
+                raw_colors = p.get("colors", [[255, 0, 0] for _ in range(4)])
+                self.zone_colors = [list(c) for c in raw_colors[:4]]
+                while len(self.zone_colors) < 4:
+                    self.zone_colors.append([255, 0, 0])
                 for i in range(4):
-                    self.update_button_color(self.color_buttons[i], self.zone_colors[i])
-                if "global_color" in p:
-                    self.global_color = p["global_color"]
+                    if i < len(self.color_buttons):
+                        self.update_button_color(self.color_buttons[i], self.zone_colors[i])
+                if "global_color" in p and isinstance(p["global_color"], list):
+                    self.global_color = list(p["global_color"])
                     self.update_button_color(self.global_color_btn, self.global_color)
+                if hasattr(self, "interactive_keyboard"):
+                    self.interactive_keyboard.refresh_now()
                 self.scanner_rainbow_cb.setChecked(
                     bool(p.get("scanner_rainbow", False))
                 )
                 self.wave_fill_cb.setChecked(bool(p.get("wave_fill", False)))
+                self.wave_fill_black_cb.setChecked(
+                    bool(p.get("wave_fill_black", False))
+                )
                 palette_name = p.get(
                     "smooth_wave_palette",
                     self.default_control_settings["smooth_wave_palette"],
@@ -3443,6 +2915,26 @@ class RGBControllerApp(QMainWindow):
                 if self.smooth_wave_palette_combo.findText(palette_name) == -1:
                     palette_name = self.default_control_settings["smooth_wave_palette"]
                 self.smooth_wave_palette_combo.setCurrentText(palette_name)
+                region_name = p.get(
+                    "ambient_region",
+                    self.default_control_settings["ambient_region"],
+                )
+                if self.ambient_region_combo.findText(region_name) == -1:
+                    region_name = self.default_control_settings["ambient_region"]
+                self.ambient_region_combo.setCurrentText(region_name)
+                a_style = p.get(
+                    "audio_style", self.default_control_settings["audio_style"]
+                )
+                if self.audio_style_combo.findText(a_style) == -1:
+                    a_style = self.default_control_settings["audio_style"]
+                self.audio_style_combo.setCurrentText(a_style)
+                a_color = p.get(
+                    "audio_color_mode",
+                    self.default_control_settings["audio_color_mode"],
+                )
+                if self.audio_color_combo.findText(a_color) == -1:
+                    a_color = self.default_control_settings["audio_color_mode"]
+                self.audio_color_combo.setCurrentText(a_color)
                 if "wave_dir" in p:
                     self.set_wave_direction(p["wave_dir"], apply_now=False)
                 elif p.get("mode") in ("Wave (Left)", "Wave (Right)"):
@@ -3468,8 +2960,12 @@ class RGBControllerApp(QMainWindow):
                         "speed": self.speed_slider.value(),
                         "storm_intensity": self.storm_slider.value(),
                         "ambient_fps": self.ambient_fps_slider.value(),
+                        "ambient_region": self.ambient_region_combo.currentText(),
+                        "audio_style": self.audio_style_combo.currentText(),
+                        "audio_color_mode": self.audio_color_combo.currentText(),
                         "flicker": self.flicker_slider.value(),
                         "wave_fill": self.wave_fill_cb.isChecked(),
+                        "wave_fill_black": self.wave_fill_black_cb.isChecked(),
                         "scanner_rainbow": self.scanner_rainbow_cb.isChecked(),
                         "smooth_wave_palette": self.smooth_wave_palette_combo.currentText(),
                         "wave_direction": self.wave_direction,
@@ -3499,11 +2995,15 @@ class RGBControllerApp(QMainWindow):
                 "speed": self.speed_slider.value(),
                 "storm_intensity": self.storm_slider.value(),
                 "ambient_fps": self.ambient_fps_slider.value(),
+                "ambient_region": self.ambient_region_combo.currentText(),
+                "audio_style": self.audio_style_combo.currentText(),
+                "audio_color_mode": self.audio_color_combo.currentText(),
                 "flicker": self.flicker_slider.value(),
-                "colors": list(self.zone_colors),
+                "colors": [list(c) for c in self.zone_colors],
                 "global_color": list(self.global_color),
                 "scanner_rainbow": self.scanner_rainbow_cb.isChecked(),
                 "wave_fill": self.wave_fill_cb.isChecked(),
+                "wave_fill_black": self.wave_fill_black_cb.isChecked(),
                 "smooth_wave_palette": self.smooth_wave_palette_combo.currentText(),
                 "wave_dir": self.wave_direction,
                 "smooth_wave_dir": self.smooth_wave_direction,
@@ -3633,6 +3133,11 @@ class RGBControllerApp(QMainWindow):
         self.wave_fill_cb.blockSignals(True)
         self.wave_fill_cb.setChecked(bool(settings.get("wave_fill", False)))
         self.wave_fill_cb.blockSignals(False)
+        self.wave_fill_black_cb.blockSignals(True)
+        self.wave_fill_black_cb.setChecked(
+            bool(settings.get("wave_fill_black", False))
+        )
+        self.wave_fill_black_cb.blockSignals(False)
         self.scanner_rainbow_cb.blockSignals(True)
         self.scanner_rainbow_cb.setChecked(bool(settings.get("scanner_rainbow", False)))
         self.scanner_rainbow_cb.blockSignals(False)
@@ -3655,6 +3160,30 @@ class RGBControllerApp(QMainWindow):
             style_name = self.default_control_settings["reactive_style"]
         self.reactive_style_combo.setCurrentText(style_name)
         self.reactive_style_combo.blockSignals(False)
+        self.ambient_region_combo.blockSignals(True)
+        region_name = settings.get(
+            "ambient_region", self.default_control_settings["ambient_region"]
+        )
+        if self.ambient_region_combo.findText(region_name) == -1:
+            region_name = self.default_control_settings["ambient_region"]
+        self.ambient_region_combo.setCurrentText(region_name)
+        self.ambient_region_combo.blockSignals(False)
+        self.audio_style_combo.blockSignals(True)
+        a_style = settings.get(
+            "audio_style", self.default_control_settings["audio_style"]
+        )
+        if self.audio_style_combo.findText(a_style) == -1:
+            a_style = self.default_control_settings["audio_style"]
+        self.audio_style_combo.setCurrentText(a_style)
+        self.audio_style_combo.blockSignals(False)
+        self.audio_color_combo.blockSignals(True)
+        a_color = settings.get(
+            "audio_color_mode", self.default_control_settings["audio_color_mode"]
+        )
+        if self.audio_color_combo.findText(a_color) == -1:
+            a_color = self.default_control_settings["audio_color_mode"]
+        self.audio_color_combo.setCurrentText(a_color)
+        self.audio_color_combo.blockSignals(False)
         self.wave_direction = settings.get(
             "wave_direction", self.default_control_settings["wave_direction"]
         )
@@ -3677,7 +3206,9 @@ class RGBControllerApp(QMainWindow):
         if not mode_name:
             return
         if mode_name not in self.mode_settings:
-            self.mode_settings[mode_name] = dict(self.default_control_settings)
+            defaults = dict(self.default_control_settings)
+            defaults.update(self.DEFAULT_MODE_SETTINGS.get(mode_name, {}))
+            self.mode_settings[mode_name] = defaults
         self.mode_settings[mode_name][key] = value
         self.save_runtime_state_settings()
 
@@ -3714,11 +3245,27 @@ class RGBControllerApp(QMainWindow):
             self.apply_effect()
 
     def update_button_color(self, btn, rgb):
-        r, g, b = rgb
+        r, g, b = int(rgb[0]), int(rgb[1]), int(rgb[2])
+        if hasattr(btn, "set_color"):
+            btn.set_color([r, g, b])
+            return
         luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
         text_color = "black" if luminance > 0.5 else "white"
         btn.setStyleSheet(
-            f"""\n            QPushButton {{\n                background-color: rgb({int(r)}, {int(g)}, {int(b)});\n                color: {text_color};\n                border: 2px solid rgba(255, 255, 255, 0.2);\n                border-radius: 6px;\n                font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;\n                font-weight: 600;\n            }}\n            QPushButton:hover {{\n                border: 2px solid #FFFFFF;\n                background-color: rgb({min(255, int(r * 1.1))}, {min(255, int(g * 1.1))}, {min(255, int(b * 1.1))});\n            }}\n        """
+            f"""
+            QPushButton {{
+                background-color: rgb({r}, {g}, {b});
+                color: {text_color};
+                border: 1px solid #383846;
+                border-radius: 7px;
+                font-family: 'Nohemi', 'Segoe UI Variable', 'Segoe UI', sans-serif;
+                font-weight: 600;
+            }}
+            QPushButton:hover {{
+                border: 1px solid #FFFFFF;
+                background-color: rgb({min(255, int(r * 1.1))}, {min(255, int(g * 1.1))}, {min(255, int(b * 1.1))});
+            }}
+        """
         )
 
     def pick_color(self, zone_idx):
@@ -3734,9 +3281,13 @@ class RGBControllerApp(QMainWindow):
                 self.custom_colors[zone_idx * 3] = color.red()
                 self.custom_colors[zone_idx * 3 + 1] = color.green()
                 self.custom_colors[zone_idx * 3 + 2] = color.blue()
-            self.update_button_color(
-                self.color_buttons[zone_idx], self.zone_colors[zone_idx]
-            )
+            if zone_idx < len(self.color_buttons):
+                self.update_button_color(
+                    self.color_buttons[zone_idx], self.zone_colors[zone_idx]
+                )
+            if hasattr(self, "interactive_keyboard"):
+                self.interactive_keyboard.refresh_now()
+            self.save_runtime_state_settings()
             self.apply_effect()
 
     def pick_global_color(self):
@@ -3756,7 +3307,11 @@ class RGBControllerApp(QMainWindow):
                     self.custom_colors[i * 3] = r
                     self.custom_colors[i * 3 + 1] = g
                     self.custom_colors[i * 3 + 2] = b
-                self.update_button_color(self.color_buttons[i], [r, g, b])
+                if i < len(self.color_buttons):
+                    self.update_button_color(self.color_buttons[i], [r, g, b])
+            if hasattr(self, "interactive_keyboard"):
+                self.interactive_keyboard.refresh_now()
+            self.save_runtime_state_settings()
             self.apply_effect()
 
     @Slot(bool)
@@ -3772,6 +3327,13 @@ class RGBControllerApp(QMainWindow):
     @Slot(bool)
     def on_wave_fill_toggled(self, checked):
         self.update_mode_setting("wave_fill", bool(checked))
+        if hasattr(self, "wave_fill_black_cb"):
+            current = (
+                self.mode_list.currentItem().text()
+                if self.mode_list.currentItem()
+                else ""
+            )
+            self.wave_fill_black_cb.setVisible("Smooth Wave" in current and bool(checked))
         if checked:
             # Save the user's previous speed before enforcing 40%
             self._pre_fill_speed = self.speed_slider.value()
@@ -3782,6 +3344,13 @@ class RGBControllerApp(QMainWindow):
             if hasattr(self, "_pre_fill_speed"):
                 self.speed_slider.set_animated_value(self._pre_fill_speed)
                 self.update_mode_setting("speed", self._pre_fill_speed)
+        self.apply_effect()
+
+    @Slot(bool)
+    def on_wave_fill_black_toggled(self, checked):
+        self.update_mode_setting("wave_fill_black", bool(checked))
+        if hasattr(self, "effect_manager"):
+            self.effect_manager.update_config("wave_fill_black", bool(checked))
         self.apply_effect()
 
     def on_smooth_wave_palette_changed(self, palette_name):
@@ -3805,6 +3374,22 @@ class RGBControllerApp(QMainWindow):
         ):
             self.apply_effect()
 
+    def on_ambient_region_changed(self, region_name):
+        self.update_mode_setting("ambient_region", region_name)
+        if hasattr(self, "effect_manager"):
+            self.effect_manager.update_config("ambient_region", region_name)
+
+    def on_audio_style_changed(self, style_name):
+        self.update_mode_setting("audio_style", style_name)
+        if hasattr(self, "effect_manager"):
+            self.effect_manager.update_config("audio_style", style_name)
+
+    def on_audio_color_mode_changed(self, color_mode):
+        self.update_mode_setting("audio_color_mode", color_mode)
+        if hasattr(self, "effect_manager"):
+            self.effect_manager.update_config("audio_color_mode", color_mode)
+        self.update_zone_color_controls_state()
+
     def get_smooth_wave_fill_palette(self):
         palette_name = self.smooth_wave_palette_combo.currentText()
         if palette_name == "Pastel":
@@ -3812,7 +3397,7 @@ class RGBControllerApp(QMainWindow):
                 (255.0, 179.0, 186.0),
                 (186.0, 255.0, 201.0),
                 (186.0, 225.0, 255.0),
-                (255.0, 252.0, 249.0),
+                (255.0, 255.0, 255.0),
             ]
         if palette_name == "Custom 4-Color":
             return [
@@ -3822,7 +3407,7 @@ class RGBControllerApp(QMainWindow):
             (255.0, 0.0, 0.0),
             (0.0, 255.0, 0.0),
             (0.0, 0.0, 255.0),
-            (255.0, 252.0, 249.0),
+            (255.0, 255.0, 255.0),
         ]
 
     def open_effect_studio(self):
@@ -3839,12 +3424,13 @@ class RGBControllerApp(QMainWindow):
             custom_list = list_custom_effects()
             valid_custom_names = {eff.get("name") for eff in custom_list if eff.get("name")}
 
+            prev_custom_names = [
+                name for name in self.SOFTWARE_MODES if name not in BASE_SOFTWARE_MODES
+            ]
             # Remove deleted custom effects from self.SOFTWARE_MODES and self.mode_list
             self.SOFTWARE_MODES = list(BASE_SOFTWARE_MODES)
-            for name in list(self.SOFTWARE_MODES):
-                if name not in BASE_SOFTWARE_MODES and name not in valid_custom_names:
-                    try: self.SOFTWARE_MODES.remove(name)
-                    except ValueError: pass
+            for name in prev_custom_names:
+                if name not in valid_custom_names:
                     if hasattr(self, "mode_list") and self.mode_list:
                         items = self.mode_list.findItems(name, Qt.MatchExactly)
                         for item in items:
@@ -3852,13 +3438,15 @@ class RGBControllerApp(QMainWindow):
                             self.mode_list.takeItem(row)
 
             # Add new custom effects to self.SOFTWARE_MODES and self.mode_list
-            for name in valid_custom_names:
+            for name in sorted(valid_custom_names):
                 if name not in self.SOFTWARE_MODES:
                     self.SOFTWARE_MODES.append(name)
                     if hasattr(self, "mode_list") and self.mode_list:
                         items = self.mode_list.findItems(name, Qt.MatchExactly)
                         if not items:
                             self.mode_list.addItem(name)
+
+            self.set_mode_filter(getattr(self, "_mode_filter", "all"))
         except Exception as e:
             print(f"Failed loading custom effects into software modes: {e}")
 
@@ -3939,7 +3527,9 @@ class RGBControllerApp(QMainWindow):
         )
         if not mode_name:
             return
-        self.mode_settings[mode_name] = dict(self.default_control_settings)
+        defaults = dict(self.default_control_settings)
+        defaults.update(self.DEFAULT_MODE_SETTINGS.get(mode_name, {}))
+        self.mode_settings[mode_name] = defaults
         if mode_name == "Wave":
             self.wave_direction = self.default_control_settings["wave_direction"]
         if mode_name == "Smooth Wave":
@@ -3992,6 +3582,10 @@ class RGBControllerApp(QMainWindow):
             return
 
         self.stack.setCurrentIndex(index)
+        if hasattr(self, "main_container"):
+            self.main_container.update()
+        if hasattr(self, "title_bar") and hasattr(self.title_bar, "set_settings_active"):
+            self.title_bar.set_settings_active(index == 1)
         new_widget = self.stack.currentWidget()
 
         effect = new_widget.graphicsEffect()
@@ -4000,8 +3594,8 @@ class RGBControllerApp(QMainWindow):
             new_widget.setGraphicsEffect(effect)
 
         self.fade_anim = QPropertyAnimation(effect, b"opacity")
-        self.fade_anim.setDuration(250)
-        self.fade_anim.setStartValue(0.0)
+        self.fade_anim.setDuration(140)
+        self.fade_anim.setStartValue(0.25)
         self.fade_anim.setEndValue(1.0)
         self.fade_anim.setEasingCurve(QEasingCurve.InOutQuad)
         self.fade_anim.finished.connect(lambda: new_widget.setGraphicsEffect(None))
@@ -4031,30 +3625,37 @@ class RGBControllerApp(QMainWindow):
     @Slot(int, QColor)
     def set_custom_color_from_mobile(self, zone_idx, color):
         if 0 <= zone_idx < 4:
+            self.zone_colors[zone_idx] = [color.red(), color.green(), color.blue()]
             with self.color_lock:
                 self.custom_colors[zone_idx * 3] = color.red()
                 self.custom_colors[zone_idx * 3 + 1] = color.green()
                 self.custom_colors[zone_idx * 3 + 2] = color.blue()
-            # Update the button color
-            btn = self.color_buttons[zone_idx]
-            btn.setStyleSheet(f"background-color: {color.name()}; border: none;")
-            if getattr(self, 'kb', None):
-                self.kb.set_colors(self.custom_colors)
+            if zone_idx < len(self.color_buttons):
+                self.update_button_color(self.color_buttons[zone_idx], self.zone_colors[zone_idx])
+            if hasattr(self, "interactive_keyboard"):
+                self.interactive_keyboard.refresh_now()
+            if hasattr(self, "effect_manager"):
+                self.effect_manager.update_config("zone_colors", self.zone_colors)
+            self.save_runtime_state_settings()
+            if getattr(self, "current_mode_name", None) in ("Static", "Breath") and getattr(self, "kb", None):
+                try:
+                    self.kb.set_colors(self.custom_colors)
+                except Exception:
+                    pass
 
     def show_help_dialog(self):
         dialog = FadeDialog(self)
         dialog.setWindowTitle("Help & Support")
-        dialog.setFixedSize(440, 160)
-        # Match app aesthetic
+        lock_fixed_dialog(dialog, 440, 168)
         dialog.setStyleSheet("""
             QDialog {
-                background-color: #121212;
-                border: 1px solid #333;
+                background-color: #09090B;
+                color: #F4F4F6;
             }
             QLabel {
-                color: #E2E2E2;
-                font-size: 14px;
-                font-family: 'Segoe UI Variable', sans-serif;
+                color: #D4D4DC;
+                font-size: 13px;
+                font-family: 'Nohemi', 'Segoe UI Variable', sans-serif;
             }
         """)
 
@@ -4170,95 +3771,6 @@ class RGBControllerApp(QMainWindow):
                             self.display_off_manager.handle_sleep_state(False)
         return super().nativeEvent(eventType, message)
 
-    @Slot()
-    def _tick_pomo_ui(self):
-        if not hasattr(self, 'pomo_running') or not self.pomo_running:
-            return
-        
-        if self.pomo_remaining_seconds > 0:
-            self.pomo_remaining_seconds -= 1
-            h = self.pomo_remaining_seconds // 3600
-            m = (self.pomo_remaining_seconds % 3600) // 60
-            s = self.pomo_remaining_seconds % 60
-            
-            self.pomo_hours.setValue(h)
-            self.pomo_minutes.setValue(m)
-            self.pomo_seconds.setValue(s)
-            self.pomo_fs_label.setText(f"{h:02d}:{m:02d}:{s:02d}")
-            
-
-        else:
-            self.pomo_is_finished = True
-
-
-    def start_pomodoro(self):
-        h = self.pomo_hours.value()
-        m = self.pomo_minutes.value()
-        s = self.pomo_seconds.value()
-        total = h * 3600 + m * 60 + s
-        if total <= 0:
-            return
-
-        self.pomo_total_seconds = total
-        self.pomo_remaining_seconds = total
-        self.pomo_running = True
-        self.pomo_is_finished = False
-        self.pomo_last_tick = time.monotonic()
-
-        self.btn_pomo_start.setEnabled(False)
-        self.btn_pomo_stop.setEnabled(True)
-        self.pomo_hours.setEnabled(False)
-        self.pomo_minutes.setEnabled(False)
-        self.pomo_seconds.setEnabled(False)
-
-        # Switch to fullscreen
-        self.pre_pomo_window_state = self.windowState()
-        self.switch_view_animated(2)
-        self.title_bar.hide()
-        main_cont = self.findChild(QWidget, "MainContainer")
-        if main_cont:
-            main_cont.setStyleSheet("""
-                #MainContainer {
-                    background-color: black;
-                    border: none;
-                    border-radius: 0px;
-                }
-            """)
-        self.showFullScreen()
-
-        # Update label immediately
-        self.pomo_fs_label.setText(f"{h:02d}:{m:02d}:{s:02d}")
-        
-
-
-    @Slot()
-    def stop_pomodoro(self):
-        self.pomo_running = False
-        self.pomo_is_finished = False
-        self.btn_pomo_start.setEnabled(True)
-        self.btn_pomo_stop.setEnabled(False)
-        self.pomo_hours.setEnabled(True)
-        self.pomo_minutes.setEnabled(True)
-        self.pomo_seconds.setEnabled(True)
-
-        # Restore normal window view
-        self.switch_view_animated(0)  # Main view
-        self.title_bar.show()
-        main_cont = self.findChild(QWidget, "MainContainer")
-        if main_cont:
-            main_cont.setStyleSheet("""
-                #MainContainer {
-                    background-color: #0E0E12;
-                    border: 1px solid rgba(255, 255, 255, 0.08);
-                    border-radius: 12px;
-                }
-            """)
-        if hasattr(self, "pre_pomo_window_state"):
-            self.setWindowState(self.pre_pomo_window_state)
-        else:
-            self.showNormal()
-        # Reset colors when stopping? handled in loop if running=False
-
     def start_temperature_worker(self):
         stop_flag = os.path.join(tempfile.gettempdir(), "4zone_temp_worker_stop.flag")
         if os.path.exists(stop_flag):
@@ -4317,209 +3829,195 @@ class RGBControllerApp(QMainWindow):
     def on_mode_changed(self, mode_name):
         if mode_name is None:
             return
+        if getattr(self, "current_mode_name", None) != mode_name:
+            self.reset_mode_state()
+        self.current_mode_name = mode_name
+
+        if hasattr(self, "active_mode_title"):
+            self.active_mode_title.setText(mode_name)
+
+        if mode_name == "Smooth Wave":
+            if self.bright_slider.value() < 10:
+                self.bright_slider.setValue(100)
+
+        if mode_name == "Temperature Mode":
+            self.start_temperature_worker()
+            if hasattr(self, "effect_manager"):
+                self.effect_manager.set_effect("Temperature Mode")
         else:
-            if getattr(self, "current_mode_name", None) != mode_name:
-                self.reset_mode_state()
-            self.current_mode_name = mode_name
+            self.stop_temperature_worker()
 
-            if mode_name == "Smooth Wave":
-                # Set default brightness to 100 for Smooth Wave if it's very low (e.g. 0)
-                if self.bright_slider.value() < 10:
-                    self.bright_slider.setValue(100)
+        if mode_name == "Reactive Typing":
+            self.update_reactive_typing_settings()
 
-            if mode_name == "Temperature Mode":
-                self.start_temperature_worker()
-                # Use the new TemperatureMode effect instead of the legacy subprocess worker
-                if hasattr(self, "effect_manager"):
-                    self.effect_manager.set_effect("Temperature Mode")
-            else:
-                self.stop_temperature_worker()
+        self.load_mode_controls(mode_name)
+        self.update_mode_description(mode_name)
+        self.update_zone_color_controls_state(mode_name)
 
-            if mode_name == "Reactive Typing":
-                self.update_reactive_typing_settings()
-            
-            self.load_mode_controls(mode_name)
-            self.update_mode_description(mode_name)
-            self.update_zone_color_controls_state(mode_name)
-            is_speed_enabled = mode_name not in [
-                "Off",
-                "Static",
-                "Ambient Screen Color",
-            ]
+        is_speed_enabled = mode_name not in (
+            "Off",
+            "Static",
+            "Battery Visualizer",
+            "Ambient Screen Color",
+        )
+        for w in self.speed_widgets:
+            w.setEnabled(is_speed_enabled)
+            w.setVisible(is_speed_enabled)
+
+        is_bright_enabled = mode_name != "Off"
+        self.bright_row.setEnabled(is_bright_enabled)
+        self.bright_row.setVisible(is_bright_enabled)
+        self.bright_label.setText(f"Brightness: {self.bright_slider.value()}%")
+
+        if hasattr(self, "off_hint_label"):
+            self.off_hint_label.setVisible(mode_name == "Off")
+        if hasattr(self, "btn_reset_mode"):
+            self.btn_reset_mode.setVisible(mode_name != "Off")
+
+        if "Lightning" in mode_name:
+            for w in self.storm_widgets:
+                w.show()
+            self.storm_label.setText(
+                f"Storm Intensity: {self.storm_slider.value()}%"
+            )
+        else:
+            for w in self.storm_widgets:
+                w.hide()
+
+        self.controls_slot.setEnabled(True)
+        if mode_name == "Ambient Screen Color":
+            for w in self.vibrance_widgets:
+                w.show()
+            for w in self.ambient_fps_widgets:
+                w.show()
+            for w in self.flicker_widgets:
+                w.hide()
+        elif "Live Audio Visualizer" in mode_name:
+            for w in self.vibrance_widgets:
+                w.hide()
+            self.speed_label.setText(
+                f"Beat Sensitivity: {self.speed_slider.value()}%"
+            )
+            self.flicker_label.setText(
+                f"Smoothness (Anti-Flash): {self.flicker_slider.value()}"
+            )
             for w in self.speed_widgets:
-                w.setEnabled(is_speed_enabled)
+                w.show()
+                w.setEnabled(True)
+            for w in self.ambient_fps_widgets:
+                w.hide()
+            for w in self.flicker_widgets:
+                w.show()
+        else:
+            for w in self.vibrance_widgets:
+                w.hide()
+            for w in self.ambient_fps_widgets:
+                w.hide()
+            for w in self.flicker_widgets:
+                w.hide()
 
-            self.speed_label.setStyleSheet(
-                "color: #E2E2E2;" if is_speed_enabled else "color: #555555;"
+        if mode_name == "Wave":
+            self.wave_dir_widget.show()
+            self.set_wave_direction(self.wave_direction, apply_now=False)
+        else:
+            self.wave_dir_widget.hide()
+
+        if mode_name == "Smooth Wave":
+            self.smooth_wave_dir_widget.show()
+            self.set_smooth_wave_direction(
+                self.smooth_wave_direction, apply_now=False
+            )
+        else:
+            self.smooth_wave_dir_widget.hide()
+
+        if "Lightning" in mode_name:
+            self.speed_label.setText(
+                f"Lightning Frequency: {self.speed_slider.value()}%"
+            )
+        elif "Party" in mode_name:
+            self.speed_label.setText(f"Party Tempo: {self.speed_slider.value()}%")
+        elif "Live Audio Visualizer" in mode_name:
+            self.speed_label.setText(
+                f"Beat Sensitivity: {self.speed_slider.value()}%"
+            )
+        elif "Realistic Fire" in mode_name:
+            self.speed_label.setText(
+                f"Fire Flicker Speed: {self.speed_slider.value()}%"
+            )
+        elif "Scanner (Cylon)" in mode_name:
+            self.speed_label.setText(
+                f"Scanner Sweep Speed: {self.speed_slider.value()}%"
+            )
+        else:
+            self.speed_label.setText(
+                f"Animation Speed: {self.speed_slider.value()}%"
             )
 
-            is_bright_enabled = (
-                mode_name not in self.SOFTWARE_MODES and mode_name != "Off"
-            ) or "Scanner" in mode_name or mode_name == "Smooth Wave" or "Wave" in mode_name
-            # For Live Audio Visualizer, we repurpose the brightness slider as Smoothness
-            is_smooth_mode = "Live Audio Visualizer" in mode_name
-            if is_smooth_mode:
-                self.bright_slider.setEnabled(True)
-                self.bright_label.setText(f"Smoothness: {self.bright_slider.value()}%")
-                self.bright_label.setStyleSheet("color: #E2E2E2;")
-            else:
-                self.bright_slider.setEnabled(is_bright_enabled)
-                self.bright_label.setText(f"Brightness: {self.bright_slider.value()}%")
-                self.bright_label.setStyleSheet(
-                    "color: #E2E2E2;" if is_bright_enabled else "color: #555555;"
-                )
+        if "Smooth Wave" in mode_name:
+            self.wave_fill_cb.show()
+            self.smooth_wave_palette_combo.show()
+            self.wave_fill_black_cb.setVisible(self.wave_fill_cb.isChecked())
+        else:
+            self.wave_fill_cb.hide()
+            self.smooth_wave_palette_combo.hide()
+            self.wave_fill_black_cb.hide()
 
-            if "Lightning" in mode_name:
-                for w in self.storm_widgets:
-                    w.show()
-                self.storm_label.setText(
-                    f"Storm Intensity: {self.storm_slider.value()}%"
-                )
-            else:
-                for w in self.storm_widgets:
-                    w.hide()
+        if "Reactive Typing" in mode_name:
+            self.reactive_style_combo.show()
+            self.reactive_rainbow_cb.show()
+        else:
+            self.reactive_style_combo.hide()
+            self.reactive_rainbow_cb.hide()
 
-            if mode_name == "Ambient Screen Color":
-                # Show vibrance slider only in Ambient Screen Color mode
-                for w in self.vibrance_widgets:
-                    w.show()
-                for w in self.speed_widgets:
-                    w.hide()
-                for w in self.ambient_fps_widgets:
-                    w.show()
-                for w in self.flicker_widgets:
-                    w.hide()
-            elif "Live Audio Visualizer" in mode_name:
-                self.controls_slot.setEnabled(False)
-                # In Live Audio Visualizer mode, hide vibrance (brightness boost) UI
-                for w in self.vibrance_widgets:
-                    w.hide()
-                self.speed_label.setText(
-                    f"Visualizer Sensitivity: {self.speed_slider.value()}%"
-                )
-                self.speed_label.setStyleSheet("color: #E2E2E2;")
-                # Make sure the speed control is visible and interactive (it may have been hidden
-                # by Ambient mode). Also hide ambient-only controls.
-                for w in self.speed_widgets:
-                    w.show()
-                    w.setEnabled(True)
-                for w in self.ambient_fps_widgets:
-                    w.hide()
-                for w in self.flicker_widgets:
-                    w.show()
-                # Enable zone color pickers so user can choose their static colors
-                self.colors_group.setEnabled(True)
-                self.colors_group.setStyleSheet(
-                    "QGroupBox { color: #00E5FF; font-size: 16px; font-weight: bold; padding-top: 22px; }"
-                )
-            else:
-                self.controls_slot.setEnabled(True)
-                # Hide vibrance for all other modes
-                for w in self.vibrance_widgets:
-                    w.hide()
-                for w in self.speed_widgets:
-                    w.show()
-                for w in self.ambient_fps_widgets:
-                    w.hide()
-                for w in self.flicker_widgets:
-                    w.hide()
+        if "Scanner (Cylon)" in mode_name:
+            self.scanner_rainbow_cb.show()
+        else:
+            self.scanner_rainbow_cb.hide()
 
-            if mode_name == "Pomodoro Timer":
-                # Hide all standard controls to isolate timer
-                for w in self.speed_widgets:
-                    w.hide()
-                for w in self.bright_widgets:
-                    w.hide()
-            is_pomo_mode = (mode_name == "Pomodoro Timer")
-            if is_pomo_mode:
-                self.pomo_widget.show()
-                for w in self.speed_widgets:
-                    w.hide()
-            else:
-                self.pomo_widget.hide()
-                for w in self.bright_widgets:
-                    w.show()
-                if mode_name != "Ambient Screen Color" and mode_name != "Valorant Spike Timer":
-                    for w in self.speed_widgets:
-                        w.show()
+        if "Ambient Screen Color" in mode_name:
+            self.ambient_region_combo.show()
+        else:
+            self.ambient_region_combo.hide()
 
-            if mode_name == "Wave":
-                self.wave_dir_widget.show()
-                self.set_wave_direction(self.wave_direction, apply_now=False)
-            else:
-                self.wave_dir_widget.hide()
+        if "Live Audio Visualizer" in mode_name:
+            self.audio_style_combo.show()
+            self.audio_color_combo.show()
+        else:
+            self.audio_style_combo.hide()
+            self.audio_color_combo.hide()
 
-            if mode_name == "Smooth Wave":
-                self.smooth_wave_dir_widget.show()
-                self.set_smooth_wave_direction(
-                    self.smooth_wave_direction, apply_now=False
-                )
-            else:
-                self.smooth_wave_dir_widget.hide()
+        has_bottom_options = (
+            mode_name
+            in (
+                "Wave",
+                "Smooth Wave",
+                "Reactive Typing",
+                "Scanner (Cylon)",
+                "Ambient Screen Color",
+                "Live Audio Visualizer",
+            )
+        )
+        if hasattr(self, "bottom_row"):
+            self.bottom_row.setVisible(has_bottom_options)
 
-            if "Lightning" in mode_name:
-                self.speed_label.setText(
-                    f"Lightning Frequency: {self.speed_slider.value()}%"
-                )
-            elif "Party" in mode_name:
-                self.speed_label.setText(f"Party Tempo: {self.speed_slider.value()}%")
-            elif "Live Audio Visualizer" in mode_name:
-                self.speed_label.setText(
-                    f"Visualizer Sensitivity: {self.speed_slider.value()}%"
-                )
-            elif "Realistic Fire" in mode_name:
-                self.speed_label.setText(
-                    f"Fire Flicker Speed: {self.speed_slider.value()}%"
-                )
-            elif "Scanner (Cylon)" in mode_name:
-                self.speed_label.setText(
-                    f"Scanner Sweep Speed: {self.speed_slider.value()}%"
-                )
-            else:
-                self.speed_label.setText(
-                    f"Animation Speed: {self.speed_slider.value()}%"
-                )
+        self.colors_group.show()
 
-            if "Smooth Wave" in mode_name:
-                self.wave_fill_cb.show()
-                self.smooth_wave_palette_combo.show()
-            else:
-                self.wave_fill_cb.hide()
-                self.smooth_wave_palette_combo.hide()
-                
-            if "Reactive Typing" in mode_name:
-                self.reactive_style_combo.show()
-                self.reactive_rainbow_cb.show()
-            else:
-                self.reactive_style_combo.hide()
-                self.reactive_rainbow_cb.hide()
+        self.apply_preview_mode_policy(mode_name)
+        self.save_runtime_state_settings()
+        self.apply_effect()
 
-            if "Scanner (Cylon)" in mode_name:
-                self.scanner_rainbow_cb.show()
-            else:
-                self.scanner_rainbow_cb.hide()
-
-            if mode_name == "Valorant Spike Timer":
-                self.spike_timer_widget.show()
-                self.colors_group.hide()
-            else:
-                self.spike_timer_widget.hide()
-                self.colors_group.show()
-
-            self.apply_preview_mode_policy(mode_name)
-            self.sync_control_label_widths()
-            self.save_runtime_state_settings()
-            self.apply_effect()
+    def changeEvent(self, event):
+        if event.type() == QEvent.WindowStateChange and hasattr(self, "main_container"):
+            self.main_container.setProperty("maximized", self.isMaximized())
+            if hasattr(self.main_container, "set_maximized_state"):
+                self.main_container.set_maximized_state(self.isMaximized())
+            self.main_container.style().unpolish(self.main_container)
+            self.main_container.style().polish(self.main_container)
+        super().changeEvent(event)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self.update_preset_toolbar_layout()
-        self.sync_control_label_widths()
         self.update_hotkeys_list_height()
-        if getattr(self, "preview_enabled", False) and hasattr(
-            self, "embedded_preview"
-        ):
-            self.embedded_preview.setMaximumHeight(self._get_preview_open_height())
 
     def closeEvent(self, event):
         if self.minimize_to_tray_cb.isChecked() and (not self.force_quit):
@@ -4527,10 +4025,6 @@ class RGBControllerApp(QMainWindow):
             self.hide()
             return
         else:
-            if hasattr(self, "telemetry"):
-                self.telemetry.stop()
-            if hasattr(self, "pomo_ui_timer"):
-                self.pomo_ui_timer.stop()
             if hasattr(self, "mobile_server"):
                 try:
                     self.mobile_server.stop()
@@ -4573,16 +4067,16 @@ class RGBControllerApp(QMainWindow):
             super().closeEvent(event)
 
     def on_bright_changed(self, value):
-        if hasattr(self, 'effect_manager'): self.effect_manager.update_config('brightness', value)
+        if hasattr(self, 'effect_manager'):
+            self.effect_manager.update_config('brightness', value)
+        self.bright_label.setText(f"Brightness: {value}%")
+        if hasattr(self, "interactive_keyboard"):
+            self.interactive_keyboard.refresh_now()
         mode_name = (
             self.mode_list.currentItem().text() if self.mode_list.currentItem() else ""
         )
-        if "Live Audio Visualizer" in mode_name:
-            self.bright_label.setText(f"Smoothness: {value}%")
-        else:
-            self.bright_label.setText(f"Brightness: {value}%")
+        if "Live Audio Visualizer" not in mode_name:
             self.apply_effect()
-        self.sync_control_label_widths()
         self.update_mode_setting("brightness", value)
 
     def on_speed_changed(self, value):
@@ -4593,7 +4087,7 @@ class RGBControllerApp(QMainWindow):
         if "Lightning" in mode_name:
             self.speed_label.setText(f"Lightning Frequency: {value}%")
         elif "Live Audio Visualizer" in mode_name:
-            self.speed_label.setText(f"Visualizer Sensitivity: {value}%")
+            self.speed_label.setText(f"Beat Sensitivity: {value}%")
         elif "Realistic Fire" in mode_name:
             self.speed_label.setText(f"Fire Flicker Speed: {value}%")
         elif "Scanner (Cylon)" in mode_name:
@@ -4633,73 +4127,17 @@ class RGBControllerApp(QMainWindow):
         self.update_mode_setting("ambient_fps", value)
 
     def on_flicker_changed(self, value):
-        self.flicker_label.setText(f"Flicker Reduction: {value}")
+        mode_name = (
+            self.mode_list.currentItem().text() if self.mode_list.currentItem() else ""
+        )
+        if "Live Audio Visualizer" in mode_name:
+            self.flicker_label.setText(f"Smoothness (Anti-Flash): {value}")
+        else:
+            self.flicker_label.setText(f"Flicker Reduction: {value}")
         self.sync_control_label_widths()
         if hasattr(self, 'effect_manager'):
             self.effect_manager.update_config('flicker', value)
         self.update_mode_setting("flicker", value)
-
-    def _get_spike_bbox(self, monitor):
-        res_text = self.spike_res_combo.currentText()
-        w_center = monitor["left"] + monitor["width"] // 2
-        
-        # We need a very tight box that ONLY contains the red hexagon, dodging the enemy score banner.
-        if "2560x1440" in res_text:
-            return {"top": monitor["top"] + 40, "left": w_center - 13, "width": 26, "height": 33}
-        elif "3840x2160" in res_text:
-            return {"top": monitor["top"] + 60, "left": w_center - 20, "width": 40, "height": 50}
-        else: # 1920x1080 default (16:9)
-            return {"top": monitor["top"] + 30, "left": w_center - 10, "width": 20, "height": 25}
-
-    def calibrate_spike_red(self):
-        if not HAS_MSS:
-            QMessageBox.warning(self, "Missing Library", "The 'mss' library is required for screen capture.")
-            return
-            
-        try:
-            with mss.mss() as sct:
-                monitor = sct.monitors[1]
-                width, height = monitor["width"], monitor["height"]
-                
-                bbox = self._get_spike_bbox(monitor)
-                
-                # Dump to file for debugging
-                sct_img = sct.grab(bbox)
-                try:
-                    img = Image.frombytes("RGB", sct_img.size, sct_img.bgra, "raw", "BGRX")
-                    img.save(os.path.join(tempfile.gettempdir(), "spike_calib_debug.png"))
-                except Exception:
-                    pass
-
-                
-                sct_img = sct.grab(bbox)
-                raw = sct_img.bgra
-                red_pixels = []
-                for i in range(0, len(raw), 4):
-                    b, g, r = raw[i], raw[i+1], raw[i+2]
-                    if r > 100 and r > g * 1.5 and r > b * 1.5:
-                        h, s, v = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
-                        if (h > 0.92 or h < 0.08) and s > 0.4 and v > 0.4:
-                            red_pixels.append((r, g, b))
-                
-                if len(red_pixels) > 5:
-                    avg_r = sum(p[0] for p in red_pixels) / len(red_pixels)
-                    avg_g = sum(p[1] for p in red_pixels) / len(red_pixels)
-                    avg_b = sum(p[2] for p in red_pixels) / len(red_pixels)
-                    self.spike_target_red = (avg_r, avg_g, avg_b)
-                    self.update_mode_setting("spike_target_red", self.spike_target_red)
-                    if hasattr(self, "effect_manager"):
-                        self.effect_manager.update_config("spike_target_red", self.spike_target_red)
-                    QMessageBox.information(self, "Calibration Success", f"Found Spike Red: ({int(avg_r)}, {int(avg_g)}, {int(avg_b)})")
-                else:
-                    QMessageBox.warning(self, "Calibration Failed", "Could not find a bright red Spike icon at the top center of the screen.\nMake sure the Spike is planted and you are in-game.")
-        except Exception as e:
-            QMessageBox.critical(self, "Error", f"Failed to calibrate: {e}")
-
-    def test_spike_timer(self):
-        if hasattr(self, 'effect_manager'):
-            self.effect_manager.update_config("spike_test_active", True)
-
 
     def update_reactive_typing_settings(self):
         if not hasattr(self, 'effect_manager'): return
@@ -4715,11 +4153,6 @@ class RGBControllerApp(QMainWindow):
         # If switching to Ambient mode, wake theater manager immediately so lights are full brightness
         if hasattr(self, "theater_manager") and "ambient" in str(mode_name).lower():
             self.theater_manager.wake_up(force=True)
-
-        # Dispatch immediate telemetry ping so dashboard updates instantly
-        if hasattr(self, "telemetry") and self.telemetry:
-            import threading
-            threading.Thread(target=self.telemetry._send_status, args=("online",), daemon=True).start()
 
         # If display is off under Display Sync, keep keyboard LEDs off
         if (
@@ -4789,8 +4222,12 @@ class RGBControllerApp(QMainWindow):
                 
                 self.effect_manager.update_config("storm_intensity", self.storm_slider.value())
                 self.effect_manager.update_config("ambient_fps", self.ambient_fps_slider.value())
+                self.effect_manager.update_config("ambient_region", self.ambient_region_combo.currentText())
+                self.effect_manager.update_config("audio_style", self.audio_style_combo.currentText())
+                self.effect_manager.update_config("audio_color_mode", self.audio_color_combo.currentText())
                 
                 self.effect_manager.update_config("wave_fill", self.wave_fill_cb.isChecked())
+                self.effect_manager.update_config("wave_fill_black", self.wave_fill_black_cb.isChecked())
                 self.effect_manager.update_config("wave_direction", self.wave_direction)
                 self.effect_manager.update_config("smooth_wave_direction", self.smooth_wave_direction)
                 self.effect_manager.update_config("smooth_wave_palette", self.smooth_wave_palette_combo.currentText())
@@ -4823,8 +4260,6 @@ if __name__ == "__main__":
             visualizer = AudioVisualizer()
             visualizer.run()
         except Exception:
-            import traceback
-
             traceback.print_exc()
         sys.exit(0)
     if "--run-temperature-worker" in sys.argv or (
@@ -4839,22 +4274,21 @@ if __name__ == "__main__":
         try:
             temperature_worker.main()
         except Exception:
-            import traceback
-
             traceback.print_exc()
         sys.exit(0)
     if sys.platform == "win32":
-        import ctypes
-
         myappid = "adityafere.4zonergbtoolkit.app.1"
         try:
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(myappid)
         except Exception:
             pass
+    QApplication.setHighDpiScaleFactorRoundingPolicy(
+        Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
+    )
     app = QApplication(sys.argv)
-
-    from PySide6.QtWidgets import QMessageBox
-    import ctypes
+    app.setStyle("Fusion")
+    apply_app_theme(app)
+    app.setStyleSheet(APP_STYLESHEET)
 
     mutex_name = "4ZoneRGBToolkit_SingleInstanceLock"
     mutex = ctypes.windll.kernel32.CreateMutexW(None, False, mutex_name)
@@ -4867,8 +4301,6 @@ if __name__ == "__main__":
             "Another instance of 4 Zone RGB Toolkit is already running.",
         )
         sys.exit(0)
-
-    app.setStyle("Fusion")
     
     settings = QSettings("4ZoneRgbToolkit", "Preferences")
     start_min_val = settings.value("start_minimized", False)

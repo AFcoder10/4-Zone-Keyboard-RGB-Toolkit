@@ -87,7 +87,6 @@ release_notes.md
 release_notes_v2.md
 release_notes_v2.4.md
 python_app/usage.py
-telemetry_dashboard
 rgb_mobile_remote
 bugs.md
 separation.md
@@ -97,4 +96,3 @@ fix.md
 issues.md
 main_controls.md
 remove.md
-python_app/effects/audio_visualizer_backup.py

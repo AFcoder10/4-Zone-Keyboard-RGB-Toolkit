@@ -1,6 +1,6 @@
 import math
 import colorsys
-from typing import List, Dict, Any
+from typing import List, Dict
 from core.base import BaseEffect
 
 class AuroraEffect(BaseEffect):
