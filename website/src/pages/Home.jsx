@@ -4,6 +4,7 @@ const anime = animeInstance.default || animeInstance;
 import { Link } from 'react-router-dom';
 import iconImg from '../assets/rgb_wheel.ico';
 import previewImg from '../assets/preview.png';
+import { fetchLatestAndReleases } from '../utils/releases';
 
 function Home() {
   const [downloadUrl, setDownloadUrl] = useState('https://github.com/AFcoder10/4-Zone-Keyboard-RGB-Toolkit/releases/latest');
@@ -78,23 +79,31 @@ function Home() {
 
     const controller = new AbortController();
 
-    // Fetch releases and repo stats
+    // Fetch latest release and repo stats
     Promise.all([
-      fetch('https://api.github.com/repos/AFcoder10/4-Zone-Keyboard-RGB-Toolkit/releases', { signal: controller.signal }).then(r => r.json()),
-      fetch('https://api.github.com/repos/AFcoder10/4-Zone-Keyboard-RGB-Toolkit', { signal: controller.signal }).then(r => r.json())
+      fetchLatestAndReleases(controller.signal),
+      fetch('https://api.github.com/repos/AFcoder10/4-Zone-Keyboard-RGB-Toolkit', { cache: 'no-store', signal: controller.signal })
+        .then(r => (r.ok ? r.json() : null))
+        .catch(err => {
+          if (err.name === 'AbortError') throw err;
+          return null;
+        })
     ])
-    .then(([releasesData, repoData]) => {
+    .then(([{ latestRelease }, repoData]) => {
       let latestDls = 0;
-      if (Array.isArray(releasesData) && releasesData.length > 0) {
-        const latest = releasesData[0];
+      if (latestRelease) {
         const exeAsset =
-          latest.assets?.find(asset => asset.name.endsWith('.exe') && !asset.name.includes('Setup')) ||
-          latest.assets?.find(asset => asset.name.endsWith('.exe'));
+          latestRelease.assets?.find(asset => asset.name.endsWith('.exe') && !asset.name.includes('Setup')) ||
+          latestRelease.assets?.find(asset => asset.name.endsWith('.exe'));
         if (exeAsset) {
           setDownloadUrl(exeAsset.browser_download_url);
-          setVersionText(`Download ${latest.tag_name}`);
+        } else if (latestRelease.html_url) {
+          setDownloadUrl(latestRelease.html_url);
         }
-        latestDls = latest.assets?.reduce((sum, asset) => sum + asset.download_count, 0) || 0;
+        if (latestRelease.tag_name) {
+          setVersionText(`Download ${latestRelease.tag_name}`);
+        }
+        latestDls = latestRelease.assets?.reduce((sum, asset) => sum + asset.download_count, 0) || 0;
       }
       
       if (repoData && !repoData.message) {

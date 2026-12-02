@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { Link } from 'react-router-dom';
 import iconImg from '../assets/rgb_wheel.ico';
+import { fetchLatestAndReleases } from '../utils/releases';
 
 function Changelog() {
   const [allReleases, setAllReleases] = useState([]);
@@ -9,12 +10,11 @@ function Changelog() {
 
   useEffect(() => {
     const controller = new AbortController();
-    // Fetch releases
-    fetch('https://api.github.com/repos/AFcoder10/4-Zone-Keyboard-RGB-Toolkit/releases', { signal: controller.signal })
-      .then(res => res.json())
-      .then(data => {
-        if (Array.isArray(data) && data.length > 0) {
-          setAllReleases(data);
+    // Fetch latest and all releases
+    fetchLatestAndReleases(controller.signal)
+      .then(({ releases }) => {
+        if (releases.length > 0) {
+          setAllReleases(releases);
         }
         setLoading(false);
       })
