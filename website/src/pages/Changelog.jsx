@@ -8,7 +8,6 @@ function Changelog() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    window.scrollTo(0, 0);
     const controller = new AbortController();
     // Fetch releases
     fetch('https://api.github.com/repos/AFcoder10/4-Zone-Keyboard-RGB-Toolkit/releases', { signal: controller.signal })
@@ -49,8 +48,12 @@ function Changelog() {
           <p style={{ textAlign: 'center', marginTop: '2rem' }}>Loading release notes...</p>
         ) : (
           <div className="changelog-list">
-            {allReleases.map(release => (
-              <div key={release.id} className="release-card">
+            {allReleases.map((release, idx) => (
+              <div
+                key={release.id}
+                className="release-card anim"
+                style={{ '--d': Math.min(idx + 1, 6) }}
+              >
                 <div className="release-header">
                   <h3>{release.name || release.tag_name}</h3>
                   <span className="release-date">
