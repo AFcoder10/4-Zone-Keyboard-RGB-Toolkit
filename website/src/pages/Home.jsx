@@ -28,13 +28,13 @@ function Home() {
         round: 1,
         easing: 'easeOutQuint',
         duration: 2500,
-        update: function() {
+        update: function () {
           const sEl = document.getElementById('stat-stars');
           const dEl = document.getElementById('stat-dl');
           const fEl = document.getElementById('stat-forks');
-          if(sEl) sEl.textContent = statObj.s;
-          if(dEl) dEl.textContent = statObj.d;
-          if(fEl) fEl.textContent = statObj.f;
+          if (sEl) sEl.textContent = statObj.s;
+          if (dEl) dEl.textContent = statObj.d;
+          if (fEl) fEl.textContent = statObj.f;
         }
       });
     }
@@ -56,9 +56,9 @@ function Home() {
         filter: ['blur(16px)', 'blur(0px)'],
         easing: 'easeOutQuad',
         duration: 500,
-        complete: function() {
+        complete: function () {
           // 1s after True Colors fades in, spin up numbers
-          setTimeout(function() {
+          setTimeout(function () {
             animsDone = true;
             runStatsTicker();
           }, 1000);
@@ -89,38 +89,38 @@ function Home() {
           return null;
         })
     ])
-    .then(([{ latestRelease }, repoData]) => {
-      let latestDls = 0;
-      if (latestRelease) {
-        const exeAsset =
-          latestRelease.assets?.find(asset => asset.name.endsWith('.exe') && !asset.name.includes('Setup')) ||
-          latestRelease.assets?.find(asset => asset.name.endsWith('.exe'));
-        if (exeAsset) {
-          setDownloadUrl(exeAsset.browser_download_url);
-        } else if (latestRelease.html_url) {
-          setDownloadUrl(latestRelease.html_url);
+      .then(([{ latestRelease }, repoData]) => {
+        let latestDls = 0;
+        if (latestRelease) {
+          const exeAsset =
+            latestRelease.assets?.find(asset => asset.name.endsWith('.exe') && !asset.name.includes('Setup')) ||
+            latestRelease.assets?.find(asset => asset.name.endsWith('.exe'));
+          if (exeAsset) {
+            setDownloadUrl(exeAsset.browser_download_url);
+          } else if (latestRelease.html_url) {
+            setDownloadUrl(latestRelease.html_url);
+          }
+          if (latestRelease.tag_name) {
+            setVersionText(`Download ${latestRelease.tag_name}`);
+          }
+          latestDls = latestRelease.assets?.reduce((sum, asset) => sum + asset.download_count, 0) || 0;
         }
-        if (latestRelease.tag_name) {
-          setVersionText(`Download ${latestRelease.tag_name}`);
+
+        if (repoData && !repoData.message) {
+          const updatedDate = new Date(repoData.pushed_at || repoData.updated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+          setRepoStats(prev => ({ ...prev, lastUpdated: updatedDate }));
+          pendingStats = {
+            stars: repoData.stargazers_count || 0,
+            downloads: latestDls,
+            forks: repoData.forks_count || 0
+          };
+          runStatsTicker();
         }
-        latestDls = latestRelease.assets?.reduce((sum, asset) => sum + asset.download_count, 0) || 0;
-      }
-      
-      if (repoData && !repoData.message) {
-        const updatedDate = new Date(repoData.pushed_at || repoData.updated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-        setRepoStats(prev => ({ ...prev, lastUpdated: updatedDate }));
-        pendingStats = {
-          stars: repoData.stargazers_count || 0,
-          downloads: latestDls,
-          forks: repoData.forks_count || 0
-        };
-        runStatsTicker();
-      }
-    })
-    .catch(err => {
-      if (err.name === 'AbortError') return;
-      console.error("Failed to fetch Github stats:", err);
-    });
+      })
+      .catch(err => {
+        if (err.name === 'AbortError') return;
+        console.error("Failed to fetch Github stats:", err);
+      });
 
     return () => {
       animatedElements.forEach(el => observer.unobserve(el));
@@ -150,7 +150,7 @@ function Home() {
         <div className="hero-inner">
           <p className="eyebrow anim" style={{ '--d': 0 }}>v4.0 Out Now · Open-source &amp; Free forever</p>
           <h1 style={{ '--d': 1 }}>
-            { "Unlock Your Laptop's".split('').map((char, index) => <span key={`a-${index}`} className="letter" style={{ opacity: 0 }}>{char === ' ' ? '\u00A0' : char}</span>) }
+            {"Unlock Your Laptop's".split('').map((char, index) => <span key={`a-${index}`} className="letter" style={{ opacity: 0 }}>{char === ' ' ? '\u00A0' : char}</span>)}
             <br />
             <span className="grad grad-reveal" style={{ opacity: 0, filter: "blur(16px)" }}>True Colors</span>
           </h1>
@@ -158,7 +158,7 @@ function Home() {
           <div className="hero-btns anim" style={{ '--d': 3 }}>
             <a href={downloadUrl} className="btn-fill">{versionText}</a>
             <Link to="/changelog" className="btn-outline">View Changelog</Link>
-            <a href="https://discord.gg/ecKwmsDBXg" target="_blank" rel="noreferrer" className="btn-outline" style={{marginLeft: '10px'}}>Join Discord</a>
+            <a href="https://discord.gg/ecKwmsDBXg" target="_blank" rel="noreferrer" className="btn-outline" style={{ marginLeft: '10px' }}>Join Discord</a>
           </div>
 
           <div className="stats-bar anim" style={{ '--d': 4 }}>
