@@ -14,7 +14,7 @@
     </a>
     <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6?style=for-the-badge" alt="Windows 10/11">
     <a href="https://github.com/AFcoder10/4-Zone-Keyboard-RGB-Toolkit/releases/latest">
-      <img src="https://img.shields.io/github/downloads/AFcoder10/4-Zone-Keyboard-RGB-Toolkit/latest/total?style=for-the-badge&color=22C55E&label=Downloads" alt="Latest Release Downloads">
+      <img src="https://img.shields.io/github/downloads/AFcoder10/4-Zone-Keyboard-RGB-Toolkit/latest/total?style=for-the-badge&color=11690E&label=Downloads" alt="Latest Release Downloads">
     </a>
   </p>
 
