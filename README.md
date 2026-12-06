@@ -10,7 +10,7 @@
 
   <p>
     <a href="https://github.com/AFcoder10/4-Zone-Keyboard-RGB-Toolkit/releases/latest">
-      <img src="https://img.shields.io/github/v/release/AFcoder10/4-Zone-Keyboard-RGB-Toolkit?style=for-the-badge&color=00E5FF&label=Release" alt="Latest Release">
+      <img src="https://img.shields.io/github/v/release/AFcoder10/4-Zone-Keyboard-RGB-Toolkit?style=for-the-badge&color=9E2F1B&label=Release" alt="Latest Release">
     </a>
     <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6?style=for-the-badge" alt="Windows 10/11">
     <a href="https://github.com/AFcoder10/4-Zone-Keyboard-RGB-Toolkit/releases/latest">
