@@ -8,24 +8,40 @@ from typing import Dict, List, Tuple
 from core.base import BaseEffect
 from effects import register_effect
 
-try:
-    import numpy as np
-    HAS_NUMPY = True
-except ImportError:
-    np = None
-    HAS_NUMPY = False
-
-try:
-    import pyaudiowpatch as pyaudio
-    HAS_PYAUDIO = True
-except ImportError:
-    pyaudio = None
-    HAS_PYAUDIO = False
+np = None
+HAS_NUMPY = None
+pyaudio = None
+HAS_PYAUDIO = None
 
 # 512-sample hop (~10.6 ms latency) inside a 2048-sample FFT window (~23 Hz resolution)
 HOP_SIZE = 512
 FFT_SIZE = 2048
-FORMAT = pyaudio.paInt16 if HAS_PYAUDIO else 8
+FORMAT = 8
+
+
+def _ensure_audio_deps():
+    """Lazy-load numpy and pyaudiowpatch only when Live Audio Visualizer starts."""
+    global np, HAS_NUMPY, pyaudio, HAS_PYAUDIO, FORMAT
+
+    if HAS_NUMPY is None:
+        try:
+            import numpy as _np
+            np = _np
+            HAS_NUMPY = True
+        except ImportError:
+            np = None
+            HAS_NUMPY = False
+
+    if HAS_PYAUDIO is None:
+        try:
+            import pyaudiowpatch as _pyaudio
+            pyaudio = _pyaudio
+            HAS_PYAUDIO = True
+            FORMAT = pyaudio.paInt16
+        except ImportError:
+            pyaudio = None
+            HAS_PYAUDIO = False
+            FORMAT = 8
 
 # Full-spectrum musical bands across 4 zones
 BAND_RANGES = [
@@ -95,6 +111,7 @@ class AudioVisualizerEffect(BaseEffect):
         return 0.08 + (flicker / 50.0) * 0.20
 
     def start(self) -> bool:
+        _ensure_audio_deps()
         if not HAS_PYAUDIO or not HAS_NUMPY:
             print("[Visualizer] pyaudiowpatch or numpy is not installed. Cannot start.")
             return False

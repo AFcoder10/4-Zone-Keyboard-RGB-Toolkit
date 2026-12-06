@@ -1,12 +1,23 @@
 
+import os
 import sys
 import subprocess
-import os
+
+# Prevent OpenBLAS/OMP from spawning 15+ worker threads reserving ~500 MB when numpy loads
+for _env_var in (
+    "OPENBLAS_NUM_THREADS",
+    "OMP_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
+):
+    os.environ.setdefault(_env_var, "1")
+
 from utils.system_info import get_laptop_model
 import time
 import ctypes
 import json
-from ctypes.wintypes import MSG, RECT
+from ctypes.wintypes import MSG
 
 try:
     import pynput  # noqa: F401
@@ -102,6 +113,7 @@ from ui import (
     AllZonesColorBar,
     CheckmarkBox,
     apply_app_theme,
+    enable_dark_titlebar,
     lock_fixed_dialog,
 )
 import threading
@@ -113,7 +125,7 @@ import tempfile
 import traceback
 
 
-CURRENT_VERSION = "v4.0"
+CURRENT_VERSION = "v4.1"
 
 
 class SYSTEM_POWER_STATUS(ctypes.Structure):
@@ -498,6 +510,8 @@ class RGBControllerApp(QMainWindow):
 
         self.laptop_model = get_laptop_model()
         self.custom_colors = [0] * 12
+        self._remote_state_lock = Lock()
+        self._remote_state = {}
         
         self.mobile_server = MobileServer(self, port=6767)
         self.mobile_server.start()
@@ -517,20 +531,13 @@ class RGBControllerApp(QMainWindow):
         self.setWindowIcon(QIcon(self.icon_path))
         self.setWindowFlags(
             Qt.Window
-            | Qt.CustomizeWindowHint
+            | Qt.FramelessWindowHint
             | Qt.WindowSystemMenuHint
             | Qt.WindowMinimizeButtonHint
             | Qt.WindowCloseButtonHint
         )
         self.setAttribute(Qt.WA_TranslucentBackground)
-        try:
-            hwnd = int(self.winId())
-            margins = RECT(1, 1, 1, 1)
-            ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea(
-                hwnd, ctypes.byref(margins)
-            )
-        except Exception:
-            pass
+        enable_dark_titlebar(self)
         self.setStyleSheet(APP_STYLESHEET)
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
@@ -1529,6 +1536,7 @@ class RGBControllerApp(QMainWindow):
         
         self.load_settings()
         self.apply_effect()
+        self.refresh_remote_state_snapshot()
 
         self.update_available.connect(self.prompt_update)
         threading.Thread(target=self.check_for_updates, daemon=True).start()
@@ -1817,6 +1825,57 @@ class RGBControllerApp(QMainWindow):
             "preview_user_enabled", bool(getattr(self, "preview_user_enabled", True))
         )
         settings.sync()
+        self.refresh_remote_state_snapshot()
+
+    def refresh_remote_state_snapshot(self):
+        """Capture a thread-safe snapshot of UI/controller state for server threads."""
+        if not hasattr(self, "_remote_state_lock"):
+            return
+        try:
+            zone_hexes = [
+                "#%02x%02x%02x" % (c[0], c[1], c[2])
+                for c in getattr(self, "zone_colors", [[255, 255, 255]] * 4)[:4]
+            ]
+        except Exception:
+            zone_hexes = ["#ff0000", "#00ff00", "#0000ff", "#ffff00"]
+
+        snapshot = {
+            "available_modes": list(getattr(self, "HARDWARE_MODES", []))
+            + list(getattr(self, "SOFTWARE_MODES", [])),
+            "mode": getattr(self, "current_mode_name", "Static"),
+            "speed": self.speed_slider.value() if hasattr(self, "speed_slider") else 50,
+            "brightness": self.bright_slider.value() if hasattr(self, "bright_slider") else 100,
+            "direction": getattr(self, "wave_direction", "left"),
+            "storm_intensity": self.storm_slider.value() if hasattr(self, "storm_slider") else 50,
+            "vibrance": self.vibrance_slider.value() if hasattr(self, "vibrance_slider") else 15,
+            "ambient_fps": self.ambient_fps_slider.value() if hasattr(self, "ambient_fps_slider") else 10,
+            "flicker": self.flicker_slider.value() if hasattr(self, "flicker_slider") else 15,
+            "wave_fill": self.wave_fill_cb.isChecked() if hasattr(self, "wave_fill_cb") else False,
+            "smooth_wave_palette": self.smooth_wave_palette_combo.currentText()
+            if hasattr(self, "smooth_wave_palette_combo")
+            else "RGBW",
+            "scanner_rainbow": self.scanner_rainbow_cb.isChecked()
+            if hasattr(self, "scanner_rainbow_cb")
+            else False,
+            "reactive_rainbow": self.reactive_rainbow_cb.isChecked()
+            if hasattr(self, "reactive_rainbow_cb")
+            else False,
+            "zone_colors": zone_hexes,
+        }
+        with self._remote_state_lock:
+            self._remote_state = snapshot
+
+    def get_remote_state_snapshot(self) -> dict:
+        """Return a thread-safe copy of the latest UI state for background servers."""
+        if not hasattr(self, "_remote_state_lock"):
+            return {}
+        with self._remote_state_lock:
+            snap = dict(self._remote_state)
+            if "available_modes" in snap:
+                snap["available_modes"] = list(snap["available_modes"])
+            if "zone_colors" in snap:
+                snap["zone_colors"] = list(snap["zone_colors"])
+            return snap
 
     def _set_preview_visible_internal(self, visible):
         requested_visible = bool(visible)
@@ -1907,6 +1966,57 @@ class RGBControllerApp(QMainWindow):
             "preview_user_enabled", bool(getattr(self, "preview_user_enabled", True))
         )
         settings.sync()
+        self.refresh_remote_state_snapshot()
+
+    def refresh_remote_state_snapshot(self):
+        """Capture a thread-safe snapshot of UI/controller state for server threads."""
+        if not hasattr(self, "_remote_state_lock"):
+            return
+        try:
+            zone_hexes = [
+                "#%02x%02x%02x" % (c[0], c[1], c[2])
+                for c in getattr(self, "zone_colors", [[255, 255, 255]] * 4)[:4]
+            ]
+        except Exception:
+            zone_hexes = ["#ff0000", "#00ff00", "#0000ff", "#ffff00"]
+
+        snapshot = {
+            "available_modes": list(getattr(self, "HARDWARE_MODES", []))
+            + list(getattr(self, "SOFTWARE_MODES", [])),
+            "mode": getattr(self, "current_mode_name", "Static"),
+            "speed": self.speed_slider.value() if hasattr(self, "speed_slider") else 50,
+            "brightness": self.bright_slider.value() if hasattr(self, "bright_slider") else 100,
+            "direction": getattr(self, "wave_direction", "left"),
+            "storm_intensity": self.storm_slider.value() if hasattr(self, "storm_slider") else 50,
+            "vibrance": self.vibrance_slider.value() if hasattr(self, "vibrance_slider") else 15,
+            "ambient_fps": self.ambient_fps_slider.value() if hasattr(self, "ambient_fps_slider") else 10,
+            "flicker": self.flicker_slider.value() if hasattr(self, "flicker_slider") else 15,
+            "wave_fill": self.wave_fill_cb.isChecked() if hasattr(self, "wave_fill_cb") else False,
+            "smooth_wave_palette": self.smooth_wave_palette_combo.currentText()
+            if hasattr(self, "smooth_wave_palette_combo")
+            else "RGBW",
+            "scanner_rainbow": self.scanner_rainbow_cb.isChecked()
+            if hasattr(self, "scanner_rainbow_cb")
+            else False,
+            "reactive_rainbow": self.reactive_rainbow_cb.isChecked()
+            if hasattr(self, "reactive_rainbow_cb")
+            else False,
+            "zone_colors": zone_hexes,
+        }
+        with self._remote_state_lock:
+            self._remote_state = snapshot
+
+    def get_remote_state_snapshot(self) -> dict:
+        """Return a thread-safe copy of the latest UI state for background servers."""
+        if not hasattr(self, "_remote_state_lock"):
+            return {}
+        with self._remote_state_lock:
+            snap = dict(self._remote_state)
+            if "available_modes" in snap:
+                snap["available_modes"] = list(snap["available_modes"])
+            if "zone_colors" in snap:
+                snap["zone_colors"] = list(snap["zone_colors"])
+            return snap
 
     def update_mode_description(self, mode_name):
         descriptions = {
@@ -1922,6 +2032,7 @@ class RGBControllerApp(QMainWindow):
             "Scanner (Cylon)": "A bouncing scanner eye with optional rainbow sweep.",
             "Aurora Borealis": "Flowing cool-toned waves drifting softly across the zones.",
             "Meteor Shower": "Fast streaks with bright heads and fading tails.",
+            "Christmas Lights": "4-LED Christmas Combination Mode: cycles every 5s across Steady, Chasing, Twinkle, Alternate Flash & Fade In/Out.",
             "Ambient Screen Color": "Mirrors the display onto the keyboard with adjustable FPS and vibrance.",
             "Battery Visualizer": "Maps battery level across the four keyboard zones.",
             "Mouse-Reactive Aura": "Shifts lighting in response to mouse movement.",
@@ -3319,6 +3430,7 @@ class RGBControllerApp(QMainWindow):
         self.update_mode_setting("scanner_rainbow", bool(checked))
         self.apply_effect()
 
+    @Slot(bool)
     def on_reactive_rainbow_toggled(self, checked):
         self.update_mode_setting("reactive_rainbow", bool(checked))
         if hasattr(self, 'effect_manager'):
@@ -4149,6 +4261,7 @@ class RGBControllerApp(QMainWindow):
         
         mode_name = self.mode_list.currentItem().text()
         self.current_mode_name = mode_name
+        self.refresh_remote_state_snapshot()
 
         # If switching to Ambient mode, wake theater manager immediately so lights are full brightness
         if hasattr(self, "theater_manager") and "ambient" in str(mode_name).lower():
@@ -4326,7 +4439,7 @@ if __name__ == "__main__":
     window = RGBControllerApp()
     
     if splash:
-        splash.main_window = window
+        splash.set_main_window(window)
     elif "--hidden" not in sys.argv and not start_min:
         window.show()
     sys.exit(app.exec())

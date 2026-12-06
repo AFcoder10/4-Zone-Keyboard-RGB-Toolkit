@@ -530,6 +530,7 @@ class GifSplashScreen(QWidget):
     def __init__(self, gif_path, main_window):
         super().__init__()
         self.main_window = main_window
+        self._fade_done = False
         
         # Transparent, frameless window
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.SplashScreen)
@@ -571,9 +572,25 @@ class GifSplashScreen(QWidget):
         self.animation.finished.connect(self.on_fade_finished)
         self.animation.start()
 
+    def set_main_window(self, main_window):
+        """Attach the main window safely, showing it immediately if splash already finished."""
+        self.main_window = main_window
+        if self._fade_done and self.main_window is not None:
+            self.main_window.show()
+            self.deleteLater()
+
     def on_fade_finished(self):
+        self._fade_done = True
+        if hasattr(self, "movie") and self.movie:
+            self.movie.stop()
+            self.movie.deleteLater()
+            self.movie = None
+        if hasattr(self, "label") and self.label:
+            self.label.clear()
         self.close()
-        self.main_window.show()
+        if self.main_window is not None:
+            self.main_window.show()
+            self.deleteLater()
 
 class _ZoneSwatch(QWidget):
     """Antialiased rounded swatch dot/square for sequence frame preview cards."""

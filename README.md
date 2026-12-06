@@ -72,6 +72,7 @@ Filter modes in the sidebar by **All**, **HW**, **FX**, or **Custom**. Each mode
 | **Scanner (Cylon)** | Bouncing eye sweep across zones | Brightness, Speed, `Rainbow Sweep`, Z1–Z4 Colors |
 | **Aurora Borealis** | Soft drifting northern lights waves | Brightness, Speed, Flicker |
 | **Meteor Shower** | Fast streaks with fading tails | Brightness, Speed, Z1–Z4 Colors |
+| **Christmas Lights** | 4-LED Christmas Combination Mode cycling every 5s across `Steady On`, `Chasing / Running` (`1000→0100→0010→0001`), `Twinkle`, `Alternate Flash` (`1010→0101`), and `Fade In / Fade Out` with classic holiday palettes | Brightness, Speed |
 | **Ambient Screen Color** | Low-latency screen mirroring | Brightness, Ambient FPS, Vibrance, Region (`Full Screen`, `Cinema Crop`, `Lower Edge`) |
 | **Battery Visualizer** | Maps battery charge across `Z1–Z4` | Brightness |
 | **Mouse-Reactive Aura** | Reacts to cursor movement | Brightness, Speed, Z1–Z4 Colors |
@@ -141,7 +142,7 @@ Imports accept either `{ "presets": { ... } }` or a direct `{ "<Preset Name>": {
 
 ```json
 {
-  "version": "4.0",
+  "version": "4.1",
   "exported_at": 1796372867,
   "presets": {
     "Ambient Chill": {
@@ -179,7 +180,7 @@ Maps lowercase key combos to `{ "type": "mode" | "preset", "target": "<Name>" }`
 
 ```json
 {
-  "version": "4.0",
+  "version": "4.1",
   "exported_at": 1796372867,
   "hotkeys": {
     "ctrl+alt+1": { "type": "mode", "target": "Smooth Wave" },

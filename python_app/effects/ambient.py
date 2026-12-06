@@ -1,32 +1,63 @@
 import colorsys
+import gc
 import math
 import time
 from typing import Dict, List
 from core.base import BaseEffect
-from utils.chroma_utils import (
-    HAS_NUMPY,
-    compute_zone_flash_peaks,
-    extract_smooth_zone_colors,
-    sample_rgb_from_bgra,
-)
 
-try:
-    from PIL import Image
-    HAS_PIL = True
-except ImportError:
-    HAS_PIL = False
+HAS_PIL = None
+Image = None
+HAS_MSS = None
+mss = None
+HAS_NUMPY = False
+compute_zone_flash_peaks = None
+extract_smooth_zone_colors = None
+sample_rgb_from_bgra = None
 
-try:
-    import mss
-    HAS_MSS = True
-    try:
-        import mss.windows
-        # Disable CAPTUREBLT to prevent mouse cursor flickering during rapid screen captures (fixes Issue #12)
-        mss.windows.CAPTUREBLT = 0
-    except (ImportError, AttributeError):
-        pass
-except ImportError:
-    HAS_MSS = False
+
+def _ensure_ambient_backends():
+    """Lazy-load mss, numpy/chroma_utils, and Pillow only when Ambient Screen Color starts."""
+    global HAS_PIL, Image, HAS_MSS, mss
+    global HAS_NUMPY, compute_zone_flash_peaks, extract_smooth_zone_colors, sample_rgb_from_bgra
+
+    if HAS_MSS is None:
+        try:
+            import mss as _mss
+            mss = _mss
+            HAS_MSS = True
+            try:
+                import mss.windows
+                # Disable CAPTUREBLT to prevent mouse cursor flickering during rapid screen captures
+                mss.windows.CAPTUREBLT = 0
+            except (ImportError, AttributeError):
+                pass
+        except ImportError:
+            mss = None
+            HAS_MSS = False
+
+    if sample_rgb_from_bgra is None:
+        try:
+            from utils.chroma_utils import (
+                HAS_NUMPY as _has_np,
+                compute_zone_flash_peaks as _flash_peaks,
+                extract_smooth_zone_colors as _extract_zones,
+                sample_rgb_from_bgra as _sample_bgra,
+            )
+            HAS_NUMPY = bool(_has_np)
+            compute_zone_flash_peaks = _flash_peaks
+            extract_smooth_zone_colors = _extract_zones
+            sample_rgb_from_bgra = _sample_bgra
+        except ImportError:
+            HAS_NUMPY = False
+
+    if HAS_PIL is None:
+        try:
+            from PIL import Image as _pil_image
+            Image = _pil_image
+            HAS_PIL = True
+        except ImportError:
+            Image = None
+            HAS_PIL = False
 
 
 class AmbientEffect(BaseEffect):
@@ -54,6 +85,7 @@ class AmbientEffect(BaseEffect):
         return max(40, min(60, ambient_fps if ambient_fps >= 40 else ambient_fps * 2))
 
     def start(self) -> bool:
+        _ensure_ambient_backends()
         if not HAS_MSS or (not HAS_NUMPY and not HAS_PIL):
             print("[Ambient] mss and numpy (or Pillow) are required for Ambient Screen Color.")
             return False
@@ -75,6 +107,7 @@ class AmbientEffect(BaseEffect):
             except Exception:
                 pass
             self.sct = None
+        gc.collect()
 
     def _ensure_sct(self):
         """Lazily create the mss instance and cache monitor bbox on the render thread."""
@@ -163,27 +196,29 @@ class AmbientEffect(BaseEffect):
             try:
                 self._ensure_sct()
                 sct_img = self.sct.grab(self._bbox)
-
-                if HAS_NUMPY:
-                    sampled = sample_rgb_from_bgra(
-                        sct_img.raw,
-                        sct_img.width,
-                        sct_img.height,
-                        region=region,
-                    )
-                    target_colors = extract_smooth_zone_colors(sampled, vib_mult)
-                    max_flash = self._apply_flash_transients(target_colors, sampled, step_dt)
-                elif HAS_PIL:
-                    img = Image.frombytes("RGB", sct_img.size, sct_img.bgra, "raw", "BGRX")
-                    img = img.resize((4, 1), Image.Resampling.BOX)
-                    pixels = [img.getpixel((i, 0)) for i in range(4)]
-                    for i in range(4):
-                        r, g, b = pixels[i]
-                        h, s, v = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
-                        r, g, b = colorsys.hsv_to_rgb(h, min(1.0, s * vib_mult), v)
-                        target_colors[i * 3] = int(r * 255)
-                        target_colors[i * 3 + 1] = int(g * 255)
-                        target_colors[i * 3 + 2] = int(b * 255)
+                try:
+                    if HAS_NUMPY:
+                        sampled = sample_rgb_from_bgra(
+                            sct_img.raw,
+                            sct_img.width,
+                            sct_img.height,
+                            region=region,
+                        )
+                        target_colors = extract_smooth_zone_colors(sampled, vib_mult)
+                        max_flash = self._apply_flash_transients(target_colors, sampled, step_dt)
+                    elif HAS_PIL:
+                        img = Image.frombytes("RGB", sct_img.size, sct_img.bgra, "raw", "BGRX")
+                        img = img.resize((4, 1), Image.Resampling.BOX)
+                        pixels = [img.getpixel((i, 0)) for i in range(4)]
+                        for i in range(4):
+                            r, g, b = pixels[i]
+                            h, s, v = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
+                            r, g, b = colorsys.hsv_to_rgb(h, min(1.0, s * vib_mult), v)
+                            target_colors[i * 3] = int(r * 255)
+                            target_colors[i * 3 + 1] = int(g * 255)
+                            target_colors[i * 3 + 2] = int(b * 255)
+                finally:
+                    del sct_img
             except Exception as e:
                 print(f"[Ambient] Screen capture error: {e}")
                 self._bbox = None

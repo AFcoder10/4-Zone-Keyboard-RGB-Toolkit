@@ -22,28 +22,9 @@ class MobileServer:
         with self.connected_clients_lock:
             self.connected_clients.add(websocket)
         try:
-            # Send initial state
-            state = {
-                "type": "state",
-                "available_modes": getattr(self.app, "HARDWARE_MODES", []) + getattr(self.app, "SOFTWARE_MODES", []),
-                "mode": getattr(self.app, "current_mode_name", "Static"),
-                "speed": self.app.speed_slider.value() if hasattr(self.app, "speed_slider") else 50,
-                "brightness": self.app.bright_slider.value() if hasattr(self.app, "bright_slider") else 100,
-                "direction": getattr(self.app, "wave_direction", "left"),
-                "storm_intensity": self.app.storm_slider.value() if hasattr(self.app, "storm_slider") else 50,
-                "vibrance": self.app.vibrance_slider.value() if hasattr(self.app, "vibrance_slider") else 15,
-                "ambient_fps": self.app.ambient_fps_slider.value() if hasattr(self.app, "ambient_fps_slider") else 10,
-                "flicker": self.app.flicker_slider.value() if hasattr(self.app, "flicker_slider") else 15,
-                "wave_fill": self.app.wave_fill_cb.isChecked() if hasattr(self.app, "wave_fill_cb") else False,
-                "smooth_wave_palette": self.app.smooth_wave_palette_combo.currentText() if hasattr(self.app, "smooth_wave_palette_combo") else "RGBW",
-                "scanner_rainbow": self.app.scanner_rainbow_cb.isChecked() if hasattr(self.app, "scanner_rainbow_cb") else False,
-                "reactive_rainbow": self.app.reactive_rainbow_cb.isChecked() if hasattr(self.app, "reactive_rainbow_cb") else False
-            }
-            try:
-                state["zone_colors"] = ["#%02x%02x%02x" % (c[0], c[1], c[2]) for c in self.app.zone_colors]
-            except Exception:
-                state["zone_colors"] = ["#ff0000", "#00ff00", "#0000ff", "#ffff00"]
-                
+            # Send initial state from thread-safe main-thread snapshot
+            state = self.app.get_remote_state_snapshot() if hasattr(self.app, "get_remote_state_snapshot") else {}
+            state["type"] = "state"
             await websocket.send(json.dumps(state))
             
             async for message in websocket:

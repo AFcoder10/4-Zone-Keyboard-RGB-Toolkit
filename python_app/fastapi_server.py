@@ -27,17 +27,13 @@ _gui_app = None
 def get_status():
     if not _gui_app:
         return {"status": "starting"}
-    try:
-        zone_colors = ["#%02x%02x%02x" % (c[0], c[1], c[2]) for c in getattr(_gui_app, "zone_colors", [])]
-    except Exception:
-        zone_colors = ["#ff0000", "#00ff00", "#0000ff", "#ffff00"]
-
+    snap = _gui_app.get_remote_state_snapshot() if hasattr(_gui_app, "get_remote_state_snapshot") else {}
     return {
-        "mode": getattr(_gui_app, "current_mode_name", "Static"),
-        "speed": _gui_app.speed_slider.value() if hasattr(_gui_app, "speed_slider") else 50,
-        "brightness": _gui_app.bright_slider.value() if hasattr(_gui_app, "bright_slider") else 100,
-        "zone_colors": zone_colors,
-        "available_modes": getattr(_gui_app, "HARDWARE_MODES", []) + getattr(_gui_app, "SOFTWARE_MODES", [])
+        "mode": snap.get("mode", "Static"),
+        "speed": snap.get("speed", 50),
+        "brightness": snap.get("brightness", 100),
+        "zone_colors": snap.get("zone_colors", ["#ff0000", "#00ff00", "#0000ff", "#ffff00"]),
+        "available_modes": snap.get("available_modes", list(ALL_MODES)),
     }
 
 @app.post("/api/set_mode/{mode}")

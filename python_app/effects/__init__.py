@@ -24,4 +24,5 @@ from effects.battery import BatteryEffect  # noqa: F401
 from effects.temperature import TemperatureEffect  # noqa: F401
 from effects.ambient import AmbientEffect  # noqa: F401
 from effects.audio_visualizer import AudioVisualizerEffect  # noqa: F401
+from effects.christmas import ChristmasLightsEffect  # noqa: F401
 from effects.custom_sequence import CustomSequenceEffect  # noqa: F401

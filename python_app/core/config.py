@@ -13,6 +13,7 @@ SOFTWARE_MODES = [
     "Scanner (Cylon)",
     "Aurora Borealis",
     "Meteor Shower",
+    "Christmas Lights",
     "Ambient Screen Color",
     "Battery Visualizer",
     "Mouse-Reactive Aura",
@@ -103,6 +104,10 @@ DEFAULT_MODE_SETTINGS = {
         "brightness": 100,
         "speed": 20,
     },
+    "Christmas Lights": {
+        "brightness": 100,
+        "speed": 35,
+    },
     "Ambient Screen Color": {
         "brightness": 100,
         "ambient_fps": 25,
@@ -145,6 +150,7 @@ EFFECT_METADATA = {
     "Scanner (Cylon)": {"type": EFFECT_TYPE_SOFTWARE, "has_speed": True, "has_rainbow": True, "has_colors": True},
     "Aurora Borealis": {"type": EFFECT_TYPE_SOFTWARE, "has_speed": True, "has_flicker": True},
     "Meteor Shower": {"type": EFFECT_TYPE_SOFTWARE, "has_speed": True, "has_colors": True},
+    "Christmas Lights": {"type": EFFECT_TYPE_SOFTWARE, "has_speed": True},
     "Ambient Screen Color": {"type": EFFECT_TYPE_SOFTWARE, "has_ambient_fps": True, "has_vibrance": True},
     "Battery Visualizer": {"type": EFFECT_TYPE_SOFTWARE},
     "Mouse-Reactive Aura": {"type": EFFECT_TYPE_SOFTWARE, "has_speed": True, "has_colors": True},

@@ -8,7 +8,7 @@ import { fetchLatestAndReleases } from '../utils/releases';
 
 function Home() {
   const [downloadUrl, setDownloadUrl] = useState('https://github.com/AFcoder10/4-Zone-Keyboard-RGB-Toolkit/releases/latest');
-  const [versionText, setVersionText] = useState('Download v4.0');
+  const [versionText, setVersionText] = useState('Download v4.1');
   const [repoStats, setRepoStats] = useState({ stars: 0, latestDownloads: 0, forks: 0, lastUpdated: 'N/A' });
 
   useEffect(() => {
@@ -137,7 +137,7 @@ function Home() {
             <span>4-Zone RGB Toolkit</span>
           </Link>
           <div className="nav-links">
-            <a href="#" onClick={(e) => { e.preventDefault(); document.getElementById('whats-new').scrollIntoView({ behavior: 'smooth' }); }}>v4.0</a>
+            <a href="#" onClick={(e) => { e.preventDefault(); document.getElementById('whats-new').scrollIntoView({ behavior: 'smooth' }); }}>v4.1</a>
             <a href="#" onClick={(e) => { e.preventDefault(); document.getElementById('features').scrollIntoView({ behavior: 'smooth' }); }}>Features</a>
             <Link to="/changelog">Changelog</Link>
             <a href="https://discord.gg/ecKwmsDBXg" target="_blank" rel="noreferrer">Discord</a>
@@ -148,7 +148,7 @@ function Home() {
 
       <header className="hero">
         <div className="hero-inner">
-          <p className="eyebrow anim" style={{ '--d': 0 }}>v4.0 Out Now · Open-source &amp; Free forever</p>
+          <p className="eyebrow anim" style={{ '--d': 0 }}>v4.1 Out Now · Open-source &amp; Free forever</p>
           <h1 style={{ '--d': 1 }}>
             {"Unlock Your Laptop's".split('').map((char, index) => <span key={`a-${index}`} className="letter" style={{ opacity: 0 }}>{char === ' ' ? '\u00A0' : char}</span>)}
             <br />
@@ -183,32 +183,32 @@ function Home() {
       </header>
 
       <section className="showcase anim-scroll">
-        <img src={previewImg} alt="4-Zone RGB Toolkit v4.0 UI preview" />
+        <img src={previewImg} alt="4-Zone RGB Toolkit v4.1 UI preview" />
       </section>
 
       <section id="whats-new" className="highlights">
-        <h2 className="anim-scroll">What&apos;s New in v4.0</h2>
-        <p className="features-lead anim-scroll">Built for smoother motion, faster response, and effortless customization.</p>
+        <h2 className="anim-scroll">What&apos;s New in v4.1</h2>
+        <p className="features-lead anim-scroll">Lighter, sharper, and ready for the holidays.</p>
         <div className="highlights-grid">
           <div className="highlight-card anim-scroll">
-            <span className="highlight-tag">UI Overhaul</span>
-            <h3>Refreshed Deep-Dark Workspace</h3>
-            <p>Redesigned with the bundled Nohemi typeface, tactile surface cards, fixed non-resizable windows, an All-Zones quick picker, and an upgraded interactive keyboard preview.</p>
+            <span className="highlight-tag">New Effect</span>
+            <h3>Christmas Lights Mode</h3>
+            <p>Classic 4-LED combination controller cycling every 5s across Steady On, Chasing, Twinkle, Alternate Flash, and Fade In/Out with holiday palettes.</p>
           </div>
           <div className="highlight-card anim-scroll">
-            <span className="highlight-tag">Low Latency</span>
-            <h3>Ambient Sync &amp; Audio v2</h3>
-            <p>Screen capture latency cut cleanly with flash-transient highlights for explosions and strobes, plus anti-flash beat tracking across all 4 zones in Live Audio Visualizer.</p>
+            <span className="highlight-tag">Memory Fix</span>
+            <h3>~500 MB Lighter Footprint</h3>
+            <p>Eliminated eager OpenBLAS startup threads and lazy-loaded Ambient &amp; Audio engines so idle RAM drops from 550+ MB down to ~24 MB.</p>
           </div>
           <div className="highlight-card anim-scroll">
-            <span className="highlight-tag">Builder 1.0</span>
-            <h3>Seamless Effect Builder</h3>
-            <p>Single Hold Time per frame, zero-pause smooth looping controlled by your last frame, Up/Down frame reordering, Z1–Z4 gradients, and live preview freeze toggle.</p>
+            <span className="highlight-tag">Polish</span>
+            <h3>Rounded Corners &amp; Reliability</h3>
+            <p>Restored crisp 12px frameless rounded corners on Windows 11 alongside mobile slot, boot splash, and thread-safe API snapshot fixes.</p>
           </div>
           <div className="highlight-card anim-scroll">
-            <span className="highlight-tag">Marketplace 1.0</span>
-            <h3>Community Marketplace</h3>
-            <p>Clean 2-column cards with instant search, sorting, live counts, Saved badges, in-modal preset previewing, and direct Custom Sequence sharing.</p>
+            <span className="highlight-tag">Builder &amp; Cloud</span>
+            <h3>Effect Builder &amp; Marketplace 1.0</h3>
+            <p>Create zero-pause multi-frame sequences visually or via JSON, and browse, preview, or share presets on Community Marketplace.</p>
           </div>
         </div>
       </section>
@@ -259,6 +259,7 @@ function Home() {
               <li><strong>Scanner (Cylon)</strong> — Smooth sweeping visor sweep across all 4 zones.</li>
               <li><strong>Aurora Borealis</strong> — Slow, organic northern lights color drift.</li>
               <li><strong>Meteor Shower</strong> — Streaks of light darting across the keyboard.</li>
+              <li><strong>Christmas Lights</strong> — Classic 4-LED holiday controller shuffling Steady, Chasing, Twinkle, Alternate Flash, and Fade modes.</li>
             </ul>
           </div>
         </div>

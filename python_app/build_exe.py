@@ -132,6 +132,7 @@ def build_standalone_exe():
         "--hidden-import=effects.temperature",
         "--hidden-import=effects.ambient",
         "--hidden-import=effects.audio_visualizer",
+        "--hidden-import=effects.christmas",
         "--hidden-import=effects.custom_sequence",
         "main.py",
     ]

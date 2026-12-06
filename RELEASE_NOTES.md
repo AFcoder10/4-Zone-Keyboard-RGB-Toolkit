@@ -1,24 +1,17 @@
-# 4-Zone Keyboard RGB Toolkit - v4.0 Update
+# 4-Zone Keyboard RGB Toolkit - v4.1 Update
 
-Welcome to the **v4.0** release. This update introduces a refreshed deep-dark UI, overhauled Ambient Screen Sync and Live Audio Visualizer engines, and graduates Effect Builder and Community Marketplace out of Beta.
+Welcome to the **v4.1** update. This release adds the new **Christmas Lights** software mode, cuts baseline memory usage by **~500 MB**, restores smooth rounded window corners, and resolves key background-thread and splash issues.
 
 ## What's New
 
-### Refreshed UI & Non-Resizable Windows
-* Modernized deep-dark interface using the bundled **Nohemi** font, surface cards, and a cleaner titlebar (`4-Zone RGB Toolkit`).
-* Added an **All Zones** color picker bar and defaulted initial zones to clean white.
-* Locked all application windows and dialogs to fixed non-resizable sizes with working native close controls.
+### Christmas Lights Mode
+* Added **Christmas Lights** — an automatic 4-LED combination controller cycling every 5 seconds with 2-turn cooldowns across **Steady On**, **Chasing / Running**, **Twinkle**, **Alternate Flash**, and **Fade In / Fade Out** using classic holiday palettes.
 
-### Upgraded Ambient Screen Sync & Audio Visualizer
-* **Ambient Screen Color**: Reduced capture/EMA latency with flash transient detection so sudden screen flashes stand out cleanly while keeping steady colors smooth.
-* **Live Audio Visualizer**: Refined beat detection and brightness smoothing to reduce harsh flashing while keeping music energetic across all 4 zones.
-* **Smooth Wave & Lightning**: Improved Smooth Wave blending (including black fill transitions) and refined subtle white Lightning flashes.
+### Performance & Memory Optimization
+* Prevented `numpy` (`libscipy_openblas64`) from eagerly importing at startup and spawning 15+ OpenBLAS worker threads, reducing idle Private RAM from **551+ MB** down to **~24 MB**.
+* Lazy-loaded `mss`, `Pillow`, `numpy`, and `pyaudiowpatch` only when **Ambient Screen Color** or **Live Audio Visualizer** runs, and released Ambient frame buffers and splash `QMovie` caches cleanly.
 
-### Effect Builder & Marketplace 1.0
-* Simplified **Effect Builder** to a single **Hold Time (ms)** per frame with zero-pause smooth looping (the last frame controls Smooth vs. Quick loop wrapping), frame reordering (`Up` / `Down`), `Gradient (Z1→Z4)`, `Playing Loop / Static Frame` toggle, `New` reset, delete confirmation, and unsaved-changes prompts.
-* Upgraded **Community Marketplace** with a 2-column card layout, sorting, tab counts, `Saved` indicators, in-modal-only preset previews, and built-in-effect-only preset upload validation.
-
-## Bug Fixes and Improvements
-* Fixed startup toggle states not persisting visually across launches.
-* Removed redundant brightness double-scaling in Custom Sequence playback and bumped release metadata to **v4.0** for seamless upgrades from **v3.4**.
-* Removed the legacy Valorant Spike Timer mode and cleaned up unused modules/imports.
+### Bug Fixes & Polish
+* Switched main window flags to `Qt.FramelessWindowHint` with DWM rounded corners so all four outer window corners stay smoothly rounded (`880×590`).
+* Fixed mobile `on_reactive_rainbow_toggled` `@Slot(bool)` invocation, guarded the boot splash `None.show()` startup race, and added thread-safe remote state snapshots for background servers.
+* Fixed a `build_exe.py` typo (`cs_file`) and updated `README.md` with full UI & JSON guides plus Windows SmartScreen instructions.
